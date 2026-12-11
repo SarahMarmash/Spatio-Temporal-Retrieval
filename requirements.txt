@@ -2,10 +2,12 @@ beautifulsoup4
 spacy
 dateparser
 geopy
-elasticsearch
-sentence-transformers
-numpy
+elasticsearch>=8.17,<9
+numpy<2
 pandas
+torch==2.2.2
+sentence-transformers==3.4.1
+transformers==4.48.3
 fastapi
 uvicorn
 folium
