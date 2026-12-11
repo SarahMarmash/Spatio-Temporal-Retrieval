@@ -1,0 +1,8 @@
+{
+    "alpha": 0.4,
+    "beta": 0.3,
+    "gamma": 0.15,
+    "delta": 0.15,
+    "sigma_t": 7,
+    "sigma_g": 500
+}

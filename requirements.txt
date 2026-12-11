@@ -1,0 +1,17 @@
+beautifulsoup4
+spacy
+dateparser
+geopy
+elasticsearch
+sentence-transformers
+numpy
+pandas
+fastapi
+uvicorn
+folium
+matplotlib
+python-dotenv
+pytest
+pycountry
+requests
+jupyter
