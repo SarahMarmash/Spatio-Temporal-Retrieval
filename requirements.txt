@@ -1,19 +1,54 @@
-beautifulsoup4
-spacy
-dateparser
-geopy
-elasticsearch>=8.17,<9
-numpy<2
-pandas
+# Document Parsing
+beautifulsoup4==4.15.0
+
+# Natural Language Processing
+spacy==3.8.21
+spacy-curated-transformers==0.3.1
+curated-transformers==0.1.1
+curated-tokenizers==0.0.10
+
+# Temporal Extraction
+dateparser==1.5.1
+
+# Geographic Extraction
+geopy==2.5.0
+pycountry==26.2.16
+
+# Elasticsearch
+elasticsearch==8.19.3
+elastic-transport==8.19.1
+
+# Numerical and Data Processing
+numpy==1.26.4
+pandas==3.0.6
+scipy==1.17.1
+scikit-learn==1.9.1
+
+# Semantic Embeddings
 torch==2.2.2
 sentence-transformers==3.4.1
 transformers==4.48.3
-fastapi
-uvicorn
-folium
-matplotlib
-python-dotenv
-pytest
-pycountry
-requests
-jupyter
+tokenizers==0.21.4
+huggingface_hub==0.36.2
+
+# REST API
+fastapi==0.167.0
+uvicorn==0.56.0
+
+# Visualization
+folium==1.0.0
+matplotlib==3.11.2
+
+# Configuration and Utilities
+python-dotenv==1.2.4
+requests==2.34.2
+tqdm==4.70.1
+
+# Testing
+pytest==9.2.0
+
+# Jupyter Notebooks
+jupyter==1.1.1
+
+# spaCy Transformer Model
+en_core_web_trf @ https://github.com/explosion/spacy-models/releases/download/en_core_web_trf-3.8.0/en_core_web_trf-3.8.0-py3-none-any.whl
