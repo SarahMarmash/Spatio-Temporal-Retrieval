@@ -11,7 +11,7 @@ from dateparser.date import DateDataParser
 from dateutil.relativedelta import relativedelta
 
 ROOT = Path(__file__).resolve().parents[2]
-INPUT, OUTPUT, BATCH_SIZE = ROOT / "data/processed/articles.jsonl", ROOT / "data/processed/temporal_articles_simple_v2.jsonl", 16
+INPUT, OUTPUT, BATCH_SIZE = ROOT / "data/processed/articles.jsonl", ROOT / "data/processed/temporal_articles_simple_v2.jsonl", 32
 nlp = spacy.load(os.environ.get("TEMPORAL_MODEL", "en_core_web_trf"))
 
 from .patterns import MONTHS, MONTH, YEAR, DAY_WORDS, NUMBER, ORDERS, ORD, QTR, REL, UNITS, WEEKDAYS, RULES

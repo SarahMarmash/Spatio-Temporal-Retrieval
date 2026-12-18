@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 import math
+from elasticsearch.helpers import scan
+import numpy as np
 from src.indexing.connection import get_es, ES_INDEX
 from src.indexing.embeddings import generate_embedding
 from src.retrieval.temporal_score import (
@@ -133,7 +135,6 @@ def get_active_weights(
     # Return updated config
 
 
-
 def hybrid_search(
     text_query="",
     temporal_query="",
@@ -141,185 +142,111 @@ def hybrid_search(
     top_k=10,
     reference_date="1987-10-20"
 ):
+    # Load and validate configuration
+    config = validate_ranking_config(load_ranking_config())
 
-    # Load ranking configuration
-    config = load_ranking_config()
+    # TODO: Spatial search
+    if spatial_query.strip():
+        raise NotImplementedError("Spatial search is not ready")
 
-
-    # Validate configuration
-    config = validate_ranking_config(config)
-
-    # Get active weights
     weights = get_active_weights(
-        text_query,
-        temporal_query,
-        spatial_query,
-        config
+        text_query, temporal_query, spatial_query, config
     )
 
-
-    # Connect to Elasticsearch
-    es=get_es()
+    es = get_es()
 
     # Parse temporal query
-
     start_date, end_date = parse_temporal_query(
-        temporal_query,
-        reference_date
+        temporal_query, reference_date
     )
-    if temporal_query and temporal_query.strip():
-        if start_date is None:
-            raise ValueError("Invalid temporal query")
 
+    if temporal_query.strip() and start_date is None:
+        raise ValueError("Invalid temporal query")
 
-    # Parse spatial query
-    query_location = None
-
-
-        # Extract geographic location
-
-
-        # Get coordinates
-
-        # Validate extracted location
-
+    # Prepare text query
     query_vector = None
+    base_query = {"match_all": {}}
 
-    if text_query and text_query.strip():
+    if text_query.strip():
         query_vector = generate_embedding(text_query)
 
-
-    # Calculate ranking scores
-    base_query = {
-        "match_all": {}
-    }
-    if text_query and text_query.strip():
         base_query = {
             "bool": {
-                "filter": [
-                    {"match_all": {}}
-                ],
-                "should": [
-                    {
-                        "multi_match": {
-                            "query": text_query,
-                            "fields": ["title^3", "content"]
-                        }
+                "filter": [{"match_all": {}}],
+                "should": [{
+                    "multi_match": {
+                        "query": text_query,
+                        "fields": ["title^3", "content"]
                     }
-                ],
+                }],
                 "minimum_should_match": 0
             }
         }
 
-    # Combine scores
-    # Prepare script parameters
-    # Convert query dates to epoch days
-    epoch = date(1970, 1, 1)
-
-    start_day = None
-    end_day = None
-
-    if start_date is not None:
-        start_day = (date.fromisoformat(start_date) - epoch).days
-
-        if end_date is not None:
-            end_day = (date.fromisoformat(end_date) - epoch).days
-        else:
-            end_day = start_day
-    params = {
-        "alpha": weights["alpha"],
-        "beta": weights["beta"],
-        "gamma": weights["gamma"],
-        "delta": weights["delta"],
-        "sigma_t": weights["sigma_t"],
-        "sigma_g": weights["sigma_g"],
-        "query_vector": query_vector,
-        "start_day": start_day,
-        "end_day": end_day
-    }
-    script_source = """
-        double bm25 = 0.0;
-        double semantic = 0.0;
-        double temporal = 0.0;
-        double spatial = 0.0;
-
-        // BM25 Score
-        if (params.alpha > 0) {
-            bm25 = _score / (_score + 5.0);
-        }
-
-        // Semantic Score
-        if (params.beta > 0 && params.query_vector != null) {
-            if (doc['content_vector'].size() > 0) {
-                semantic = (
-                    cosineSimilarity(
-                        params.query_vector,
-                        'content_vector'
-                    ) + 1.0
-                ) / 2.0;
-            }
-        }
-
-        // Temporal Score
-        if (params.gamma > 0 && params.start_day != null) {
-            if (doc['date'].size() > 0) {
-
-                double article_day = Math.floor(
-                    doc['date'].value.toInstant().toEpochMilli()
-                    / 86400000.0
-                );
-
-                double distance = 0.0;
-
-                if (article_day < params.start_day) {
-                    distance = params.start_day - article_day;
-                }
-                else if (article_day > params.end_day) {
-                    distance = article_day - params.end_day;
-                }
-
-                temporal = Math.exp(
-                    -(distance * distance) /
-                    (2.0 * params.sigma_t * params.sigma_t)
-                );
-            }
-        }
-
-        // TODO: Spatial Scoring
-
-        // Final Weighted Score
-        double final_score =
-              params.alpha * bm25
-            + params.beta * semantic
-            + params.gamma * temporal
-            + params.delta * spatial;
-
-        return final_score;
-    """
-
-    # Build Elasticsearch query
-    search_query = {
-        "script_score": {
-            "query": base_query,
-            "script": {
-                "source": script_source,
-                "params": params
-            }
-        }
-    }
-
-    # Execute search
-    response = es.search(
+    # Retrieve articles
+    hits = scan(
+        client=es,
         index=ES_INDEX,
-        query=search_query,
-        size=top_k
+        query={
+            "query": base_query,
+            "track_scores": True,
+            "fields": ["content_vector"]
+        }
     )
 
-    # Return results
-    return response["hits"]["hits"]
-    # Sort results
+    results = []
 
-    # Return top K results
+    for hit in hits:
+        article = hit["_source"]
+
+        bm25 = semantic = temporal = spatial = 0.0
+
+        # BM25 and Semantic scores
+        if query_vector is not None:
+            bm25 = normalize_bm25(hit["_score"] or 0)
+
+            vector = article.get("content_vector")
+
+            if vector is None:
+                vector = hit.get("fields", {}).get("content_vector")
+
+            if vector is not None and len(vector) > 0:
+                cosine = np.dot(query_vector, np.asarray(vector).flatten())
+                semantic = normalize_semantic(np.clip(cosine, -1, 1) + 1)
+
+        # Temporal score
+        if start_date and article.get("date"):
+            temporal = temporal_score(
+                article["date"],
+                start_date,
+                end_date,
+                sigma=weights["sigma_t"]
+            )
+
+        # TODO: Spatial score
+
+        # Final weighted score
+        hit["_score"] = float(calculate_final_score(
+            bm25, semantic, temporal, spatial, weights
+        ))
+
+        results.append(hit)
+
+    # Sort and return top K results
+    results.sort(key=lambda hit: hit["_score"], reverse=True)
+
+    return results[:top_k]
+
+
+
+
+
+
+
+
+
+
+
 if __name__ == "__main__":
 
     results = hybrid_search(
