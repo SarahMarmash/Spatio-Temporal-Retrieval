@@ -98,26 +98,73 @@ def header():
     </div><img src="data:image/webp;base64,{art}" alt=""></div>""")
 
 
-def form():
-    with st.form("search_bar", border=False):
+def update_suggestions():
+    """Keep suggestions separate from the last submitted search."""
+    prefix = state.keywords.strip()
+    state.title_options = []
+    state.title_error = False
+    if not state.live or not 3 <= len(prefix) <= 256:
+        return
+    try:
+        titles = get_json("/autocomplete", prefix=prefix)
+        if not isinstance(titles, list) or not all(isinstance(t, str) for t in titles):
+            raise ServiceError("Invalid autocomplete response")
+        state.title_options = list(dict.fromkeys(t for t in titles if t.strip()))[:10]
+    except ServiceError:
+        state.title_error = True
+
+
+def choose_title(title):
+    state.keywords = title
+    state.title_options = []
+    state.title_error = False
+
+
+@st.fragment
+def search_controls():
+    # Live inputs need a container. Keep form submission in sample mode.
+    bar = (st.container(key="search_bar", border=True) if state.live
+           else st.form("search_bar", border=False))
+    with bar:
         text, when, place, count, go = st.columns([3.15, 1.95, 1.85, 1.05, 1.25],
                                                   vertical_alignment="bottom")
+        live_options = dict(live="350ms", on_change=update_suggestions) if state.live else {}
         text.text_input("Keywords", placeholder="Search titles and articles", key="keywords",
-                        icon=":material/search:")
+                        icon=":material/search:", autocomplete="off", **live_options)
         when.text_input("Published", placeholder="March 1987", key="period",
                         icon=":material/calendar_today:")
         place.text_input("Location", placeholder="City or country", key="location",
                          icon=":material/location_on:")
         count.number_input("Results", min_value=1, max_value=100, key="limit")
-        clicked = go.form_submit_button("Search", type="primary", width="stretch",
-                                        icon=":material/arrow_forward:", icon_position="right")
+        submit = go.button if state.live else go.form_submit_button
+        if submit("Search", type="primary", width="stretch",
+                  icon=":material/arrow_forward:", icon_position="right"):
+            state.run_query = True
+            st.rerun()
+
+        if state.live and state.get("title_error"):
+            st.caption("Title suggestions are unavailable. You can still search.")
+        if state.live and state.get("title_options"):
+            height = "content" if len(state.title_options) <= 4 else 260
+            with st.container(key="title_choices", gap="small", height=height, border=False):
+                st.caption("Suggested titles")
+                for i, title in enumerate(state.title_options):
+                    st.button(title, key=f"suggestion_{i}", on_click=choose_title,
+                              args=(title,), type="tertiary", icon=":material/north_west:")
+
+
+def form():
+    # A full rerun submits, navigates or changes source. Typing reruns only the fragment.
+    state.title_options = []
+    state.title_error = False
+    search_controls()
     with st.container(key="quick", horizontal=True, vertical_alignment="center"):
         st.html('<span class="try">Try a topic</span>')
         for topic in ("Oil", "Trade", "Japan", "Dollar", "Wheat"):
             st.button(topic, key="try_" + topic, on_click=search_for, args=(topic,))
         st.button("Clear", key="clear_all", icon=":material/refresh:", on_click=search_for,
                   args=("",), type="tertiary")
-    if clicked or state.run_query:
+    if state.run_query:
         state.run_query = False
         state.sort, state.page_number = "Default", 0
         state.current = (state.keywords.strip(), state.period.strip(),

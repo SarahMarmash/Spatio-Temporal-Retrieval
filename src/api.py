@@ -4,7 +4,26 @@ from src.retrieval.search import hybrid_search
 from src.analytics.temporal import get_timeline
 from fastapi import HTTPException
 from src.indexing.connection import get_es
+from src.retrieval.autocomplete import autocomplete
+from elasticsearch import ApiError
+from elastic_transport import TransportError
+
 app = FastAPI()
+
+
+@app.get("/autocomplete")
+def suggest_titles(prefix: str = Query(default="", max_length=256)) -> list[str]:
+    """Fetch title completions without running the hybrid search."""
+    prefix = prefix.strip()
+    if len(prefix) < 3:
+        return []
+    try:
+        with get_es() as es:
+            return autocomplete(es.options(request_timeout=2, max_retries=0), prefix)
+    except (ApiError, TransportError) as exc:
+        raise HTTPException(status_code=503, detail="Title suggestions unavailable") from exc
+
+
 @app.get("/")
 def home():
     return {"message": "Hello Osama"}

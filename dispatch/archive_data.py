@@ -22,8 +22,8 @@ class ServiceError(Exception):
 def get_json(path, **params):
     """Send exactly the query parameters expected by src/api.py."""
     try:
-        response = requests.get(API + path, params=params,
-                                timeout=(3, 6 if path == "/health" else 130))
+        timeout = {"/health": 6, "/autocomplete": 5}.get(path, 130)
+        response = requests.get(API + path, params=params, timeout=(3, timeout))
     except requests.Timeout as exc:
         raise ServiceError("The API timed out. Check the server and try again.") from exc
     except requests.RequestException as exc:
