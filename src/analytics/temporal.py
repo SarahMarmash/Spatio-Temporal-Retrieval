@@ -39,6 +39,8 @@ def get_timeline(text_query="", temporal_query="", spatial_query=""):
         })
 
     # TODO: Spatial filter
+
+
     if spatial_query.strip():
         raise NotImplementedError("Spatial filter is not ready")
 

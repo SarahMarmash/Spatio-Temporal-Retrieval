@@ -1,0 +1,296 @@
+"""Dispatch • Run with: python -m streamlit run dispatch/app.py"""
+from base64 import b64encode
+from collections import Counter
+from datetime import date, timedelta
+from html import escape
+from pathlib import Path
+
+import altair as alt
+import streamlit as st
+
+from archive_data import API, SAMPLE, ServiceError, get_json, headline, lookup
+
+st.set_page_config(page_title="Dispatch · Reuters archive", page_icon=":material/news:",
+                   layout="wide", initial_sidebar_state="collapsed")
+HERE = Path(__file__).parent
+st.html(HERE / "style.css")
+state = st.session_state
+state.setdefault("saved", {})
+state.setdefault("live", not SAMPLE)
+state.setdefault("reading", False)
+state.setdefault("run_query", bool(SAMPLE))
+state.setdefault("limit", 10)
+for name in ("keywords", "period", "location"):
+    state.setdefault(name, "")
+
+
+# Navigation and search actions
+def use_source():
+    state.reading = False
+    state.run_query = not state.live
+    state.articles, state.days, state.warnings = [], [], []
+    state.current = ("", "", "", 10)
+    state.page_number = 0
+    state.sort = "Default"
+    state.keywords = state.period = state.location = ""
+
+
+def search_for(topic):
+    state.keywords = topic
+    state.period = state.location = ""
+    state.run_query = True
+    state.reading = False
+    state.sort = "Default"
+
+
+def show_list(reading):
+    if not reading and state.reading:
+        state.keywords, state.period, state.location, state.limit = state.current
+    state.reading = reading
+    state.page_number = 0
+    state.sort = "Default"
+
+
+def toggle_save(doc):
+    key = (state.live, str(doc["id"]))
+    if key in state.saved:
+        del state.saved[key]
+    else:
+        state.saved[key] = doc
+
+
+def header():
+    with st.container(key="mast"):
+        brand, links, tools = st.columns([1, 1.3, 1], vertical_alignment="center", wrap=False)
+        brand.html('<div class="logo"><i></i>Dispatch</div>')
+        with links.container(key="nav", horizontal=True, horizontal_alignment="center"):
+            st.button("Explore", key="explore", icon=":material/explore:",
+                      type="secondary" if state.reading else "primary",
+                      on_click=show_list, args=(False,))
+            n = sum(src == state.live for src, _ in state.saved)
+            st.button(f"Saved ({n})", key="saved_btn", icon=":material/bookmark:",
+                      type="primary" if state.reading else "secondary",
+                      on_click=show_list, args=(True,))
+        with tools.container(horizontal=True, horizontal_alignment="right"):
+            label = "FastAPI" if state.live else "Sample data"
+            with st.popover(label, icon=":material/database:", key="source"):
+                st.toggle("Use FastAPI", key="live", disabled=not SAMPLE, on_change=use_source)
+                if state.live:
+                    st.caption(API)
+                    if st.button("Test connection"):
+                        try:
+                            health = get_json("/health")
+                            if health is True or (isinstance(health, dict) and
+                                                  health.get("elasticsearch") == "connected"):
+                                st.success("Elasticsearch connected.")
+                            else:
+                                st.warning("Check the Elasticsearch connection.")
+                        except ServiceError as exc:
+                            st.error(str(exc))
+                else:
+                    st.caption(f"Browsing {len(SAMPLE)} sample articles. Switch to FastAPI for hybrid search.")
+    scope = "21,578 articles in the collection" if state.live else f"{len(SAMPLE)} articles in this sample"
+    art = b64encode((HERE / "newsroom.webp").read_bytes()).decode()
+    st.html(f"""
+    <div class="mast-art"><div><div class="rule">REUTERS-21578</div>
+    <h1>News Archive <em>1987</em></h1>
+    <div class="subhead">26 Feb – 20 Oct 1987 <b>·</b> {scope}</div>
+    </div><img src="data:image/webp;base64,{art}" alt=""></div>""")
+
+
+def form():
+    with st.form("search_bar", border=False):
+        text, when, place, count, go = st.columns([3.15, 1.95, 1.85, 1.05, 1.25],
+                                                  vertical_alignment="bottom")
+        text.text_input("Keywords", placeholder="Search titles and articles", key="keywords",
+                        icon=":material/search:")
+        when.text_input("Published", placeholder="March 1987", key="period",
+                        icon=":material/calendar_today:")
+        place.text_input("Location", placeholder="City or country", key="location",
+                         icon=":material/location_on:")
+        count.number_input("Results", min_value=1, max_value=100, key="limit")
+        clicked = go.form_submit_button("Search", type="primary", width="stretch",
+                                        icon=":material/arrow_forward:", icon_position="right")
+    with st.container(key="quick", horizontal=True, vertical_alignment="center"):
+        st.html('<span class="try">Try a topic</span>')
+        for topic in ("Oil", "Trade", "Japan", "Dollar", "Wheat"):
+            st.button(topic, key="try_" + topic, on_click=search_for, args=(topic,))
+        st.button("Clear", key="clear_all", icon=":material/refresh:", on_click=search_for,
+                  args=("",), type="tertiary")
+    if clicked or state.run_query:
+        state.run_query = False
+        state.sort, state.page_number = "Default", 0
+        state.current = (state.keywords.strip(), state.period.strip(),
+                         state.location.strip(), int(state.limit))
+        with st.spinner("Searching the archive…"):
+            try:
+                state.articles, state.days, state.warnings = lookup(state.live, *state.current)
+            except ServiceError as exc:
+                state.articles, state.days, state.warnings = [], [], [str(exc)]
+    for warning in state.warnings:
+        st.warning(warning)
+
+
+# Article reader and saved items
+def city(doc):
+    return (doc.get("dateline") or "").split(",")[0].strip().title()
+
+
+def metadata(doc):
+    day = date.fromisoformat(doc["date"][:10]).strftime("%d %b %Y") if doc.get("date") else ""
+    fields = [day, city(doc)]
+    if doc.get("score") is not None:
+        fields.append(f"Score {doc['score']:.3f}")
+    topic = (doc.get("topics") or [""])[0]
+    lead = f'<b>{escape(topic)}</b><span class="sep">/</span>' if topic else ""
+    return lead + '<span class="sep">/</span>'.join(escape(f) for f in fields if f)
+
+
+@st.dialog("Article reader", width="large")
+def read(doc):
+    st.html(f'<div class="kicker">{metadata(doc)}</div>'
+            f'<h2 class="storytitle">{escape(doc.get("title") or "Untitled article")}</h2>')
+    st.html('<div class="bodytext">' + escape(doc.get("content") or
+            "This wire item contains a headline only.") + '</div>')
+    st.divider()
+    st.text(f"Reuters  ·  Document {doc['id']}")
+    for name, key in [("Topics", "topics"), ("Places", "places")]:
+        if doc.get(key):
+            st.text(name + "  ·  " + ", ".join(doc[key]))
+    if doc.get("temporal_expressions"):
+        with st.expander("Dates mentioned in this story"):
+            rows = []
+            for item in doc["temporal_expressions"]:
+                value = item.get("value") or " – ".join(str(item.get(k, "")) for k in ("start_date", "end_date"))
+                rows.append({"Mention": item.get("text", ""), "Date or range": str(value)})
+            st.dataframe(rows, hide_index=True, width="stretch")
+    text = "\n\n".join(str(doc.get(k) or "") for k in ("title", "date", "dateline", "content"))
+    st.download_button("Download article", text, file_name=f"article-{doc['id']}.txt",
+                       icon=":material/download:", on_click="ignore")
+
+
+def stories(articles):
+    label = "Reading list" if state.reading else "Search results" if state.live or any(state.current[:3]) else "Featured articles"
+    title, order = st.columns([2.4, 1], vertical_alignment="center", wrap=False)
+    title.html(f'<h2 class="section">{label} <small>{len(articles)}</small></h2>')
+    sort = order.selectbox("Sort displayed articles", ["Default", "Newest first", "Oldest first"],
+                           label_visibility="collapsed", key="sort",
+                           format_func=lambda v: ("Sort by" if v == "Default" else v),
+                           on_change=lambda: state.update(page_number=0))
+    if not articles:
+        if state.reading:
+            st.info("Bookmark an article to keep it here during this session.")
+        elif state.live and not any(state.current[:3]):
+            st.info("Enter a topic or publication date to search the live index.")
+        elif not state.warnings:
+            st.info("No matches. Try a broader search or clear the filters.")
+        return
+
+    if sort != "Default":
+        articles = sorted(articles, key=lambda a: a.get("date") or "", reverse=sort == "Newest first")
+    page_size = 5
+    state.page_number = min(state.page_number, (len(articles) - 1) // page_size)
+    start = state.page_number * page_size
+    for doc in articles[start:start + page_size]:
+        with st.container(key="item_" + str(doc["id"])):
+            line, flag = st.columns([18, 1], vertical_alignment="center", wrap=False)
+            line.html(f'<div class="kicker">{metadata(doc)}</div>')
+            saved = (state.live, str(doc["id"])) in state.saved
+            flag.button("", key="mark_" + str(doc["id"]), type="tertiary",
+                        icon=":material/bookmark_added:" if saved else ":material/bookmark_add:",
+                        help="Remove from saved" if saved else "Save article",
+                        on_click=toggle_save, args=(doc,))
+            st.html(f'<h3 class="storytitle">{escape(headline(doc))}</h3>')
+            if doc.get("content"):
+                st.html(f'<div class="excerpt">{escape(doc["content"][:500])}</div>')
+            if st.button("Read article", icon=":material/arrow_forward:", icon_position="right",
+                         type="tertiary", key="open_" + str(doc["id"])):
+                read(doc)
+    if len(articles) > page_size:
+        with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="center"):
+            st.button("Previous", disabled=not start, on_click=turn_page, args=(-1,))
+            st.caption(f"{state.page_number + 1} / {(len(articles) - 1) // page_size + 1}")
+            st.button("Next", disabled=start + page_size >= len(articles), on_click=turn_page, args=(1,))
+
+
+def turn_page(step):
+    state.page_number += step
+
+
+# Timeline source is independent of the top-k list.
+def timeline(days):
+    with st.container(key="chartbox"):
+        st.html('<h2 class="section">Coverage over time</h2>')
+        if not days:
+            st.caption("Run a search to load publication counts.")
+            return
+        period = st.segmented_control("Group dates", ["Daily", "Weekly", "Monthly"],
+                                      default="Weekly", required=True,
+                                      label_visibility="collapsed", width="stretch")
+        grouped = Counter()
+        for item in days:
+            day = date.fromisoformat(item["date"])
+            if period == "Weekly":
+                day -= timedelta(days=day.weekday())
+            if period == "Monthly":
+                day = day.replace(day=1)
+            grouped[day.isoformat()] += item["count"]
+        date_fmt = "%b %Y" if period == "Monthly" else "%d %b %Y"
+        values = [{"Day": k, "Label": date.fromisoformat(k).strftime(date_fmt), "Articles": v}
+                  for k, v in sorted(grouped.items())]
+        x_axis = alt.Axis(format="%b", tickCount="month", labelColor="#686660",
+                          labelPadding=8, ticks=False, domain=False, grid=False)
+        y_axis = alt.Axis(format=",d", tickMinStep=1, tickCount=4, labelColor="#686660", labelPadding=6,
+                          ticks=False, domain=False, gridColor="#e6e1d9", gridDash=[3, 3])
+        series = alt.Chart(alt.Data(values=values)).encode(
+            x=alt.X("Day:T", title=None, axis=x_axis, scale=alt.Scale(type="utc")),
+            y=alt.Y("Articles:Q", title=None, axis=y_axis),
+            tooltip=[alt.Tooltip("Label:N", title={"Daily":"Date", "Weekly":"Week of",
+                         "Monthly":"Month"}[period]),
+                     "Articles:Q"])
+        size = {"Weekly": 6, "Daily": 2, "Monthly": 18}[period]
+        chart = series.mark_bar(color="#dd4e28", size=size, cornerRadiusTopLeft=2,
+                                cornerRadiusTopRight=2).properties(height=140)
+        st.altair_chart(chart.configure(background="transparent").configure_view(stroke=None), theme=None, width="stretch",
+                         key="publications", alt="Number of matching articles over time")
+        total = sum(grouped.values())
+        peak = max(days, key=lambda d: d["count"])
+        best = date.fromisoformat(peak["date"]).strftime("%d %b") if total else "—"
+        st.html(f'<div class="stats"><div>Matching articles<strong>{total:,}</strong></div>'
+                f'<div>Peak day<strong>{best}</strong></div></div>')
+        if state.live:
+            st.caption("Counts use publication filters. Ranked search uses weighted scores.")
+        csv = "date,count\n" + "".join(f"{d['date']},{d['count']}\n" for d in days)
+        st.download_button("Download daily counts", csv, "timeline.csv", "text/csv",
+                           icon=":material/download:", on_click="ignore", type="tertiary")
+
+
+def places(articles):
+    counts = Counter(city(doc) for doc in articles if city(doc))
+    if counts:
+        with st.container(key="placesbox"):
+            st.html('<h2 class="section">Reporting cities</h2>')
+            st.caption("Datelines in the displayed selection")
+            for place, n in counts.most_common(5):
+                st.html(f'<div class="place">{escape(place)}<b>{n}</b></div>'
+                        f'<div class="rail"><div style="width:{n / len(articles):.2%}"></div></div>')
+
+
+if "current" not in state and not SAMPLE:
+    use_source()
+header()
+if not state.reading:
+    form()
+    selection = state.articles
+else:
+    selection = [doc for (live, _), doc in reversed(state.saved.items()) if live == state.live]
+    st.caption("Saved for this session · " + ("FastAPI" if state.live else "Sample data"))
+
+with st.container(key="layout"):
+    left, right = st.columns([1.85, 1], gap="large")
+    with left:
+        stories(selection)
+    with right:
+        if not state.reading:
+            timeline(state.days)
+        places(selection)
