@@ -3,3 +3,5 @@ altair>=5.5,<7
 requests>=2.32,<3
 # pyarrow 26 needs NumPy 2+, but the project pins numpy 1.26.4.
 pyarrow==21.0.0
+
+folium==1.0.0

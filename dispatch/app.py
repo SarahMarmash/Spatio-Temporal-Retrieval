@@ -312,6 +312,106 @@ def timeline(days):
                            icon=":material/download:", on_click="ignore", type="tertiary")
 
 
+@st.cache_data(ttl=60, max_entries=16, show_spinner=False)
+def fetch_geography(api, text, when, place):
+    # Cache per backend and filter set. The search result limit never applies.
+    return get_json("/analytics/geographic", text_query=text, temporal_query=when,
+                    spatial_query=place)
+
+
+def geography_map(rows, tiles):
+    import folium
+    from folium.plugins import HeatMap
+
+    world = folium.Map(location=[25, 0], zoom_start=1, tiles="OpenStreetMap",
+                       control_scale=True, prefer_canvas=True)
+    if tiles:
+        peak = max(t["count"] for t in tiles)
+        points = [[t["location"]["lat"], t["location"]["lon"],
+                   (t["count"] / peak) ** 0.5] for t in tiles]
+        heat = folium.FeatureGroup(name="Article density", show=False).add_to(world)
+        HeatMap(points, radius=24, blur=17, min_opacity=0.25, max_zoom=3,
+                gradient={0.25: "#fdd9a4", 0.55: "#ed814d", 1: "#b43112"}).add_to(heat)
+
+    markers = folium.FeatureGroup(name="Top places").add_to(world)
+    bounds = []
+    for number, row in enumerate(rows, 1):
+        point = row["location"]
+        if not point:
+            continue
+        loc = [float(point["lat"]), float(point["lon"])]
+        bounds.append(loc)
+        # Avoid passing arbitrary article text into Leaflet's HTML templates.
+        place = "".join(c for c in row["place"] if c.isalnum() or c in " .,()-’'")
+        title = f"{number}. {place} · {int(row['count']):,} articles"
+        color = "#d34b23" if number <= 3 else "#24473f"
+        folium.CircleMarker(loc, radius=6 + 10 * (row["count"] / rows[0]["count"])**0.5,
+                            color="#ffffff", weight=2, fill=True, fill_color=color,
+                            fill_opacity=0.88, tooltip=title, popup=title).add_to(markers)
+    if bounds:
+        world.fit_bounds(bounds, padding=(26, 26), max_zoom=5)
+    folium.LayerControl(collapsed=False).add_to(world)
+    st.iframe(world.get_root().render(), height=415, alt="Top places by article count")
+
+
+@st.dialog("Geographic coverage", width="large")
+def geographic_report():
+    filters = tuple(state.current[:3])
+    if any(filters):
+        scope = st.radio("Articles", ["Entire archive", "Current filters"],
+                         horizontal=True, key="geo_scope")
+        if scope == "Current filters":
+            st.caption(" · ".join(item for item in filters if item))
+        else:
+            filters = ("", "", "")
+    try:
+        with st.spinner("Counting places across articles…"):
+            report = fetch_geography(API, *filters)
+    except ServiceError as exc:
+        st.error(str(exc))
+        return
+    if not report["total"]:
+        st.info("No articles match these filters.")
+        return
+
+    total, covered = report["total"], report["with_references"]
+    noun = "article" if total == 1 else "articles"
+    st.caption(f"{total:,} {noun} · {covered:,} with identified places · "
+               "Each article counts once per place. All matching articles are included.")
+    if covered:
+        view = st.segmented_control("Place names", ["Grouped places", "Original text"],
+                                    default="Grouped places", required=True,
+                                    label_visibility="collapsed", key="geo_names")
+        original = view == "Original text"
+        rows = report["original" if original else "normalized"]
+        chart, table = st.columns([1.55, 1.1])
+        with chart:
+            try:
+                geography_map(rows, report["tiles"])
+            except ImportError:
+                st.info("Install Folium in the Streamlit environment to display the map.")
+        with table:
+            st.dataframe([{"#": n, "Place": row["place"], "Articles": row["count"]}
+                          for n, row in enumerate(rows, 1)], width="stretch", hide_index=True,
+                         height="content", column_config={"#": st.column_config.NumberColumn(width=38),
+                                                           "Articles": st.column_config.NumberColumn(width=75)})
+        if original:
+            st.caption("Exact spellings are counted separately. Markers can overlap.")
+        else:
+            st.caption("Grouped by name, country, type and city ID. Click a circle for its count.")
+        st.caption("Density covers all references, with one count per article per map cell. "
+                   "Some coordinates represent whole countries or states.")
+    else:
+        st.info("These articles have no geocoded references.")
+
+    st.markdown("**Country comparison**")
+    st.dataframe([{"Country": row["country"], "Reuters PLACES": row["reuters"],
+                   "Country name": row["direct"], "Any place in country": row["any_place"]}
+                  for row in report["comparison"]], hide_index=True, width="stretch")
+    st.caption("Reuters labels come from the archive. The last column also includes cities and states. "
+               "Estimated locations include data from GeoNames (CC BY 4.0).")
+
+
 def places(articles):
     counts = Counter(city(doc) for doc in articles if city(doc))
     if counts:
@@ -339,5 +439,8 @@ with st.container(key="layout"):
         stories(selection)
     with right:
         if not state.reading:
+            if state.live and st.button("Explore geographic coverage", key="archive_map",
+                                        icon=":material/public:", width="stretch"):
+                geographic_report()
             timeline(state.days)
         places(selection)

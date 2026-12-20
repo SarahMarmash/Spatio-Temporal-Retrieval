@@ -4,11 +4,8 @@ import matplotlib.pyplot as plt
 from datetime import date
 import pycountry
 from src.retrieval.spatial_score import parse_spatial_query
-def get_timeline(text_query="", temporal_query="", spatial_query=""):
-
-    es = get_es()
-
-    # Build text query
+def build_analytics_query(text_query="", temporal_query="", spatial_query=""):
+    """Use the same filters for geographic and timeline reports."""
     query = {"match_all": {}}
 
     if text_query.strip():
@@ -86,6 +83,15 @@ def get_timeline(text_query="", temporal_query="", spatial_query=""):
             "filter": filters
         }
     }
+    return query
+
+
+def get_timeline(text_query="", temporal_query="", spatial_query=""):
+
+    es = get_es()
+
+    # Build text query
+    query = build_analytics_query(text_query, temporal_query, spatial_query)
 
     # Date histogram
     aggregations = {
