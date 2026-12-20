@@ -12,7 +12,11 @@ from src.retrieval.temporal_score import (
 from datetime import date
 ROOT_DIR = Path(__file__).resolve().parents[2]
 RANKING_PATH = ROOT_DIR / "config/ranking.json"
-
+from src.retrieval.lexical import build_bm25_query
+from src.retrieval.spatial_score import (
+    parse_spatial_query,
+    spatial_score
+)
 
 def load_ranking_config():
     with open(RANKING_PATH, "r", encoding="utf-8") as file:
@@ -145,9 +149,8 @@ def hybrid_search(
     # Load and validate configuration
     config = validate_ranking_config(load_ranking_config())
 
-    # TODO: Spatial search
-    if spatial_query.strip():
-        raise NotImplementedError("Spatial search is not ready")
+    # Resolve the spatial query once before scoring articles
+    query_point = parse_spatial_query(spatial_query)
 
     weights = get_active_weights(
         text_query, temporal_query, spatial_query, config
@@ -173,12 +176,9 @@ def hybrid_search(
         base_query = {
             "bool": {
                 "filter": [{"match_all": {}}],
-                "should": [{
-                    "multi_match": {
-                        "query": text_query,
-                        "fields": ["title^3", "content"]
-                    }
-                }],
+                "should": [
+                    build_bm25_query(text_query)
+                ],
                 "minimum_should_match": 0
             }
         }
@@ -223,8 +223,13 @@ def hybrid_search(
                 sigma=weights["sigma_t"]
             )
 
-        # TODO: Spatial score
-
+        # Calculate spatial relevance
+        if query_point is not None:
+            spatial = spatial_score(
+                article.get("geopoint"),
+                query_point,
+                sigma=weights["sigma_g"]
+            )
         # Final weighted score
         hit["_score"] = float(calculate_final_score(
             bm25, semantic, temporal, spatial, weights

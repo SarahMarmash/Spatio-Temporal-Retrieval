@@ -2,7 +2,8 @@ from src.indexing.connection import get_es, ES_INDEX
 from src.retrieval.temporal_score import parse_temporal_query
 import matplotlib.pyplot as plt
 from datetime import date
-
+import pycountry
+from src.retrieval.spatial_score import parse_spatial_query
 def get_timeline(text_query="", temporal_query="", spatial_query=""):
 
     es = get_es()
@@ -38,12 +39,46 @@ def get_timeline(text_query="", temporal_query="", spatial_query=""):
             }
         })
 
-    # TODO: Spatial filter
-
-
+    # Spatial filter
+    # Spatial filter
     if spatial_query.strip():
-        raise NotImplementedError("Spatial filter is not ready")
 
+        location_name = spatial_query.strip()
+
+        # Identify country queries
+        try:
+            country = pycountry.countries.lookup(location_name)
+        except LookupError:
+            country = None
+
+        if country is not None:
+
+            # Match geographic references within the country
+            filters.append({
+                "nested": {
+                    "path": "georeferences",
+                    "query": {
+                        "term": {
+                            "georeferences.country_code": country.alpha_2
+                        }
+                    }
+                }
+            })
+
+        else:
+
+            # Distance-based filtering for cities and other locations
+            query_point = parse_spatial_query(location_name)
+
+            if query_point is None:
+                raise ValueError("Invalid spatial query")
+
+            filters.append({
+                "geo_distance": {
+                    "distance": "500km",
+                    "geopoint": query_point
+                }
+            })
     # Combine query and filters
     query = {
         "bool": {
