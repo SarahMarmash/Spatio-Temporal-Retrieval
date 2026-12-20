@@ -149,6 +149,7 @@ activemq-data/
 data/raw/
 data/processed/
 data/cache/
+/data/geocode_cache.sqlite3
 # SageMath parsed files
 *.sage.py
 
