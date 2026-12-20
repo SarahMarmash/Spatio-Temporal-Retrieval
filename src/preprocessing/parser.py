@@ -49,15 +49,7 @@ def clean_text(text: str | None) -> str:
     # Remove leading and trailing whitespace
     return text.strip()
 
-file_path = RAW_DIR / "reut2-000.sgm"
 
-raw_data = file_path.read_text(encoding="latin-1")
-
-articles = re.findall(
-    r"<REUTERS\b[^>]*>.*?</REUTERS>",
-    raw_data,
-    flags=re.DOTALL | re.IGNORECASE
-)
 def get_text(soup, tag_name :str) -> str:
     tag=soup.find(tag_name)
     if tag is None:
