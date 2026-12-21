@@ -13,6 +13,8 @@ dateparser==1.5.1
 # Geographic Extraction
 geopy==2.5.0
 pycountry==26.2.16
+geonamescache==3.0.2
+countryinfo==1.1.0
 
 # Elasticsearch
 elasticsearch==8.19.3

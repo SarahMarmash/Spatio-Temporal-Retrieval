@@ -1,9 +1,10 @@
 from src.indexing.connection import get_es, ES_INDEX
 from src.retrieval.temporal_score import parse_temporal_query
-import matplotlib.pyplot as plt
 from datetime import date
-import pycountry
+from src.extraction.gazetteer import resolve
 from src.retrieval.spatial_score import parse_spatial_query
+
+
 def build_analytics_query(text_query="", temporal_query="", spatial_query=""):
     """Use the same filters for geographic and timeline reports."""
     query = {"match_all": {}}
@@ -37,18 +38,13 @@ def build_analytics_query(text_query="", temporal_query="", spatial_query=""):
         })
 
     # Spatial filter
-    # Spatial filter
     if spatial_query.strip():
 
         location_name = spatial_query.strip()
 
         # Identify country queries
-        try:
-            country = pycountry.countries.lookup(location_name)
-        except LookupError:
-            country = None
-
-        if country is not None:
+        place = resolve(location_name)
+        if place and place["kind"] == "country_or_territory":
 
             # Match geographic references within the country
             filters.append({
@@ -56,7 +52,7 @@ def build_analytics_query(text_query="", temporal_query="", spatial_query=""):
                     "path": "georeferences",
                     "query": {
                         "term": {
-                            "georeferences.country_code": country.alpha_2
+                            "georeferences.country_code": place["country_code"]
                         }
                     }
                 }
@@ -88,8 +84,6 @@ def build_analytics_query(text_query="", temporal_query="", spatial_query=""):
 
 def get_timeline(text_query="", temporal_query="", spatial_query=""):
 
-    es = get_es()
-
     # Build text query
     query = build_analytics_query(text_query, temporal_query, spatial_query)
 
@@ -110,12 +104,11 @@ def get_timeline(text_query="", temporal_query="", spatial_query=""):
     }
 
     # Execute search
-    response = es.search(
-        index=ES_INDEX,
-        query=query,
-        aggs=aggregations,
-        size=0
-    )
+    with get_es() as es:
+        response = es.search(index=ES_INDEX, query=query, aggs=aggregations,
+                             size=0, allow_partial_search_results=False)
+    if response.get("timed_out") or response.get("_shards", {}).get("failed"):
+        raise RuntimeError("Incomplete timeline")
 
     # Extract results
     buckets = response["aggregations"]["daily_articles"]["buckets"]
@@ -131,6 +124,7 @@ def get_timeline(text_query="", temporal_query="", spatial_query=""):
 
 
 def plot_timeline(results):
+    import matplotlib.pyplot as plt
 
     dates = [date.fromisoformat(item["date"]) for item in results]
     counts = [item["count"] for item in results]

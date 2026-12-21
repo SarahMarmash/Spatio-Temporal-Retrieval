@@ -58,10 +58,13 @@ def parse_spatial_query(
     if not name:
         return None
 
-    point = geocode_place(
-        name,
-        country_code=country_code
-    )
+    from src.extraction.gazetteer import resolve
+    ref = resolve(name)
+    if ref and (not country_code or ref["country_code"] == country_code.upper()):
+        point = ref["location"]
+    else:
+        # Only single, user-entered places may fall back to the existing cache.
+        point = geocode_place(name, country_code=country_code)
 
     if point is None:
         raise ValueError(

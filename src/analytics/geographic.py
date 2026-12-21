@@ -18,7 +18,7 @@ def top_places(raw):
         # Do not combine homonyms like London, GB and London, US.
         group = {"multi_terms": {"terms": [
             {"field": "georeferences.name"},
-            {"field": "georeferences.country_code"},
+            {"field": "georeferences.country_code", "missing": "-"},
             {"field": "georeferences.kind"},
             {"field": "georeferences.geonameid", "missing": "-"},
         ], **options}}
@@ -72,6 +72,8 @@ def format_report(response):
         for bucket in geo[group]["buckets"]:
             key = bucket["key"]
             name = key if isinstance(key, str) else f"{key[0]} ({key[1]})"
+            if not isinstance(key, str) and key[1] == "-":
+                name = key[0]
             rows.append({"place": name, "count": bucket["articles"]["doc_count"],
                          "location": bucket["point"].get("location")})
         return rows

@@ -38,7 +38,9 @@ def suggest_titles(prefix: str = Query(default="", max_length=256)) -> list[str]
 
 @app.get("/")
 def home():
-    return {"message": "Hello Osama"}
+    return {"service": "Dispatch", "docs": "/docs"}
+
+
 @app.get("/search")
 def search(
         text_query: str="",
@@ -55,7 +57,11 @@ def search(
         raise HTTPException(status_code=400, detail=str(error))
 
     except NotImplementedError as error:
-        raise HTTPException(status_code=501, detail=str(error))
+        raise HTTPException(status_code=501, detail=str(error)) from error
+    except (ApiError, TransportError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail="Search service unavailable") from exc
+
+
 @app.get("/analytics/temporal")
 def temporal_analytics(
     text_query: str = "",
@@ -70,13 +76,16 @@ def temporal_analytics(
         raise HTTPException(status_code=400, detail=str(error))
 
     except NotImplementedError as error:
-        raise HTTPException(status_code=501, detail=str(error))
+        raise HTTPException(status_code=501, detail=str(error)) from error
+    except (ApiError, TransportError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail="Search service unavailable") from exc
+
 
 @app.get("/health")
 def health_check():
-    es = get_es()
-
-    if not es.ping():
+    with get_es() as es:
+        available = es.ping()
+    if not available:
         raise HTTPException(
             status_code=503,
             detail="Elasticsearch is not available"
@@ -86,7 +95,3 @@ def health_check():
         "api": "running",
         "elasticsearch": "connected"
     }
-
-
-
-

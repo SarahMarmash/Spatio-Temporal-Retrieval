@@ -272,7 +272,7 @@ def timeline(days):
             st.caption("Run a search to load publication counts.")
             return
         period = st.segmented_control("Group dates", ["Daily", "Weekly", "Monthly"],
-                                      default="Weekly", required=True,
+                                      default="Daily", required=True,
                                       label_visibility="collapsed", width="stretch")
         grouped = Counter()
         for item in days:
@@ -347,7 +347,8 @@ def geography_map(rows, tiles):
         color = "#d34b23" if number <= 3 else "#24473f"
         folium.CircleMarker(loc, radius=6 + 10 * (row["count"] / rows[0]["count"])**0.5,
                             color="#ffffff", weight=2, fill=True, fill_color=color,
-                            fill_opacity=0.88, tooltip=title, popup=title).add_to(markers)
+                            fill_opacity=0.88, tooltip=title,
+                            popup=folium.Popup(title, min_width=170, max_width=280)).add_to(markers)
     if bounds:
         world.fit_bounds(bounds, padding=(26, 26), max_zoom=5)
     folium.LayerControl(collapsed=False).add_to(world)
@@ -380,7 +381,7 @@ def geographic_report():
                "Each article counts once per place. All matching articles are included.")
     if covered:
         view = st.segmented_control("Place names", ["Grouped places", "Original text"],
-                                    default="Grouped places", required=True,
+                                    default="Original text", required=True,
                                     label_visibility="collapsed", key="geo_names")
         original = view == "Original text"
         rows = report["original" if original else "normalized"]

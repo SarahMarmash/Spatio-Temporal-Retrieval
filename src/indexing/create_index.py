@@ -17,7 +17,8 @@ def load_json(path):
 
 
 def create_index(recreate=False):
-    es = get_es()
+    if recreate and ES_INDEX != "reuters_build":
+        raise ValueError("Recreation is restricted to reuters_build")
 
     settings = load_json(SETTINGS_PATH)
     mappings = load_json(MAPPINGS_PATH)
@@ -25,21 +26,13 @@ def create_index(recreate=False):
     if not settings or not mappings.get("properties"):
         raise ValueError("Settings or mappings are incomplete")
 
-    if es.indices.exists(index=ES_INDEX):
-
-        if recreate:
-            es.indices.delete(index=ES_INDEX)
-            print("Old index deleted.")
-
-        else:
-            print("Index already exists.")
-            return
-
-    es.indices.create(
-        index=ES_INDEX,
-        settings=settings,
-        mappings=mappings
-    )
+    with get_es() as es:
+        if es.indices.exists(index=ES_INDEX):
+            if not recreate:
+                print("Index already exists.")
+                return
+            es.indices.delete(index="reuters_build")
+        es.indices.create(index=ES_INDEX, settings=settings, mappings=mappings)
 
     print(f"Index '{ES_INDEX}' created successfully.")
 

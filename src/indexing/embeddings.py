@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sentence_transformers import SentenceTransformer
+from functools import lru_cache
 
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
@@ -14,11 +14,14 @@ MODEL_NAME = os.getenv(
     "all-MiniLM-L6-v2"
 )
 
-model = SentenceTransformer(MODEL_NAME)
+@lru_cache(maxsize=1)
+def get_model():
+    from sentence_transformers import SentenceTransformer
+    return SentenceTransformer(MODEL_NAME)
 
 
 def generate_embedding(text):
-    vector = model.encode(
+    vector = get_model().encode(
         text,
         normalize_embeddings=True
     )
@@ -27,7 +30,7 @@ def generate_embedding(text):
 
 
 def generate_embeddings(texts, batch_size=32):
-    vectors = model.encode(
+    vectors = get_model().encode(
         texts,
         batch_size=batch_size,
         normalize_embeddings=True

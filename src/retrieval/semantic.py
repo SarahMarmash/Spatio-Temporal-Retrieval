@@ -1,50 +1,30 @@
-from src.indexing.connection import get_es, ES_INDEX
+"""Compute cosine similarity in Elasticsearch, using one script per document."""
+from src.indexing.connection import ES_INDEX, get_es
 from src.indexing.embeddings import generate_embedding
 
-def semantic_search(query, top_k=10):
-    es=get_es()
-    query_vector = generate_embedding(query)
 
-    search_query ={
-        "script_score":{
-            "query": {
-                "match_all": {}
-            },
-            "script": {
-                "source": "cosineSimilarity(params.query_vector, 'content_vector') + 1.0",
-                "params": {"query_vector": query_vector}
-
-            }
-        }
-
-    }
-
-    def semantic_search(query, top_k=10):
-        es = get_es()
-        query_vector = generate_embedding(query)
-
-        search_query = {
-            "script_score": {
-                "query": {
-                    "match_all": {}
-                },
-                "script": {
-                    "source": "cosineSimilarity(params.query_vector, 'content_vector') + 1.0",
-                    "params": {"query_vector": query_vector}
-
+def text_score_query(base_query, vector, alpha, beta):
+    # _score belongs to the wrapped lexical query. Filtering by match_all
+    # keeps semantic-only candidates. Both text contributions lie in [0,1].
+    return {"script_score": {
+        "query": base_query,
+        "script": {
+            "source": """
+                double lexical = _score / (_score + 5.0);
+                double semantic = 0.0;
+                if (doc['content_vector'].size() != 0) {
+                    double c = cosineSimilarity(params.q, 'content_vector');
+                    semantic = (1.0 + Math.max(-1.0, Math.min(1.0, c))) / 2.0;
                 }
-            }
-
+                return params.alpha * lexical + params.beta * semantic;
+            """,
+            "params": {"q": vector, "alpha": alpha, "beta": beta}
         }
-
-    response = es.search(
-        index=ES_INDEX,
-        query=search_query,
-        size=top_k
-    )
-
-    return response["hits"]["hits"]
+    }}
 
 
-
-
+def semantic_search(query, top_k=10):
+    scored = text_score_query({"match_all": {}}, generate_embedding(query), 0.0, 1.0)
+    with get_es() as es:
+        return es.search(index=ES_INDEX, query=scored, size=top_k,
+                         source_excludes=["content_vector"])["hits"]["hits"]

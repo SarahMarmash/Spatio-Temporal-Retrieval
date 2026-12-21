@@ -1,8 +1,8 @@
-"""Index Reuters from the original SGM files and an offline geocoding ZIP.
+"""Index Reuters from SGM files using offline resolution or a geocoding ZIP.
 
 Run from the repository root with python -m src.indexing.indexer --help.
-The CLI only creates missing documents in an existing index. Existing IDs
-are skipped, so a successful pilot can be continued with --all.
+By default existing IDs are skipped. For a fresh run use --rebuild-test
+which targets only the dedicated reuters_build index.
 """
 import argparse
 import json
@@ -87,11 +87,13 @@ def read_corpus(geo):
         for raw in read_articles(path):
             article = parse_article(raw)
             key = article_key(article)
-            if key in seen or key not in geo:
+            if key in seen or (geo is not None and key not in geo):
                 raise ValueError(f"Duplicate or unmatched SGM ID {key}")
             seen.add(key)
             articles.append(article)
-    if seen != set(geo):
+    if len(seen) != TOTAL:
+        raise ValueError(f"Expected {TOTAL} unique SGM IDs, got {len(seen)}")
+    if geo is not None and seen != set(geo):
         raise ValueError(f"Found {len(seen)} SGM IDs for {len(geo)} geographic rows")
     return articles
 
@@ -120,6 +122,14 @@ def resolve_geopoint(article, saved=None):
         ):
             return ref["location"], "dateline"
 
+    if city:
+        from src.extraction.gazetteer import resolve
+        dateline = saved.get("dateline_ref") or resolve(
+            city, [r.get("text") or "" for r in refs], city_only=True
+        )
+        if dateline:
+            return dateline["location"], "dateline"
+
     body = article.get("content") or ""
     best, best_count = None, 0
     for ref in refs:
@@ -138,6 +148,10 @@ def resolve_geopoint(article, saved=None):
         for item in saved.get("places_points", []):
             if item["text"].casefold() == places[0].casefold():
                 return item["location"], "places"
+        from src.extraction.gazetteer import country_for_label
+        country = country_for_label(places[0])
+        if country:
+            return country["location"], "places"
     return None, None
 
 
@@ -195,6 +209,9 @@ def project(rows, field, mapping, omitted):
 def prepare_batch(batch, geo, mapping, omitted):
     from src.extraction.temporal import extract_temporal_expressions
 
+    if geo is None:
+        from src.extraction.gazetteer import geocode_article
+        geo = {article_key(a): geocode_article(a) for a in batch}
     docs = []
     for article in batch:
         key = article_key(article)
@@ -305,30 +322,38 @@ def main():
     parser.add_argument("--batch-size", type=int, default=500)
     parser.add_argument("--geo-zip", type=Path,
                         default=Path.home() / "Downloads" / "Reuters_geocoded.zip")
+    parser.add_argument("--from-raw", action="store_true", help="Use the bundled offline resolver instead of a ZIP")
+    parser.add_argument("--rebuild-test", action="store_true", help="Replace ONLY the disposable reuters_build index")
     parser.add_argument("--ca", type=Path, help="Use local HTTPS Elasticsearch with this CA")
     args = parser.parse_args()
     if args.batch_size < 1 or (args.limit is not None and not 1 <= args.limit <= TOTAL):
         parser.error("Use a positive batch size and a limit from 1 to 21578")
-    if not args.geo_zip.is_file():
+    if not args.from_raw and not args.geo_zip.is_file():
         parser.error(f"Missing geographic ZIP: {args.geo_zip}")
     if args.ca:
         if not args.ca.is_file():
             parser.error(f"CA certificate not found: {args.ca}")
-        os.environ.update(ES_URL="https://localhost:9200", ES_INDEX="reuters",
+        os.environ.update(ES_URL="https://localhost:9200",
                           ES_USERNAME="elastic", ES_CA_CERT=str(args.ca.resolve()))
         os.environ["ES_PASSWORD"] = getpass("Elasticsearch password: ")
 
     from src.indexing.connection import ES_INDEX, get_es
-    if ES_INDEX != "reuters":
-        parser.error(f"Unexpected index {ES_INDEX!r}. Expected reuters.")
+    if (args.rebuild_test or args.from_raw) and ES_INDEX != "reuters_build":
+        parser.error("Set ES_INDEX=reuters_build explicitly and use the configured connection")
+    if ES_INDEX not in {"reuters", "reuters_build"}:
+        parser.error(f"Unexpected index {ES_INDEX!r}. Expected reuters or reuters_build.")
     with get_es() as es:
         print("Connected to Elasticsearch", es.info()["version"]["number"], "| Index:", ES_INDEX)
-        if not es.indices.exists(index=ES_INDEX):
-            raise RuntimeError("Create the reuters index with the project mapping first.")
         print("Checking Reuters IDs and geographic records...", flush=True)
-        geo = read_geocoding(args.geo_zip)
+        geo = None if args.from_raw else read_geocoding(args.geo_zip)
         articles = read_corpus(geo)
         print(f"Matched {len(articles):,} unique IDs")
+        if args.rebuild_test:
+            # Resolve paths and validate all input IDs before replacing any test index.
+            from src.indexing.create_index import create_index
+            create_index(recreate=True)
+        if not es.indices.exists(index=ES_INDEX):
+            raise RuntimeError("Create the index first with python -m src.indexing.create_index")
         run(es, ES_INDEX, articles[:args.limit], geo, args.batch_size)
 
 

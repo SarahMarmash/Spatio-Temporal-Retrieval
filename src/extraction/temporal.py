@@ -2,17 +2,17 @@
 
 Pipeline: patterns.RULES -> normalize_rule / normalize_entity -> extract_from_doc.
 """
-import calendar, json, os, re
+import calendar, json, re
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import spacy
+from .nlp import get_nlp
 from dateparser.date import DateDataParser
 from dateutil.relativedelta import relativedelta
 
 ROOT = Path(__file__).resolve().parents[2]
 INPUT, OUTPUT, BATCH_SIZE = ROOT / "data/processed/articles.jsonl", ROOT / "data/processed/temporal_articles_simple_v2.jsonl", 32
-nlp = spacy.load(os.environ.get("TEMPORAL_MODEL", "en_core_web_trf"))
+
 
 from .patterns import MONTHS, MONTH, YEAR, DAY_WORDS, NUMBER, ORDERS, ORD, QTR, REL, UNITS, WEEKDAYS, RULES
 
@@ -338,7 +338,7 @@ def extract_from_doc(doc, reference_date):
     return out
 
 def extract_temporal_expressions(text, reference_date):
-    return extract_from_doc(nlp(text), reference_date) if text.strip() else []
+    return extract_from_doc(get_nlp()(text), reference_date) if text.strip() else []
 
 def main():
     with INPUT.open(encoding="utf-8") as src:
@@ -356,7 +356,7 @@ def main():
                 total += len(row["temporal_expressions"])
                 found += bool(row["temporal_expressions"])
     with OUTPUT.open("a", encoding="utf-8") as dst:
-        docs = nlp.pipe(texts[done:], batch_size=BATCH_SIZE)
+        docs = get_nlp().pipe(texts[done:], batch_size=BATCH_SIZE)
         for i, (article, doc) in enumerate(zip(articles[done:], docs), done + 1):
             expressions = extract_from_doc(doc, article["date"])
             article["temporal_expressions"] = expressions
