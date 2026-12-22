@@ -1,5 +1,6 @@
 
 import re
+from collections import Counter
 import json
 
 from pathlib import Path
@@ -49,15 +50,7 @@ def clean_text(text: str | None) -> str:
     # Remove leading and trailing whitespace
     return text.strip()
 
-file_path = RAW_DIR / "reut2-000.sgm"
 
-raw_data = file_path.read_text(encoding="latin-1")
-
-articles = re.findall(
-    r"<REUTERS\b[^>]*>.*?</REUTERS>",
-    raw_data,
-    flags=re.DOTALL | re.IGNORECASE
-)
 def get_text(soup, tag_name :str) -> str:
     tag=soup.find(tag_name)
     if tag is None:
@@ -215,7 +208,7 @@ def extract_content(soup) -> str:
     # No useful body content available
     return ""
 
-def parse_article(raw_article: str) -> dict:
+def parse_article(raw_article: str, missing=None) -> dict:
 
     # Parse the SGML article
     soup = BeautifulSoup(raw_article, "html.parser")
@@ -225,6 +218,12 @@ def parse_article(raw_article: str) -> dict:
 
     if reuters is None:
         raise ValueError("Missing REUTERS element")
+
+    # Count source tags first. UNPROC may have useful text with no BODY tag.
+    if missing is not None:
+        for field in ("title", "body", "dateline"):
+            if not get_text(soup, field):
+                missing[field] += 1
 
     # Extract the unique article ID
     article_id = reuters.get("newid")
@@ -270,7 +269,7 @@ def read_articles(file_path: Path):
     for match in matches:
         yield match.group(0)
 
-def parse_collection(data_dir: Path):
+def parse_collection(data_dir: Path, missing=None):
 
     # Find all Reuters SGML files
     files = sorted(
@@ -292,7 +291,7 @@ def parse_collection(data_dir: Path):
         for raw_article in read_articles(file_path):
 
             # Parse and yield the structured article
-            yield parse_article(raw_article)
+            yield parse_article(raw_article, missing)
 
 def save_collection(
     data_dir: Path,
@@ -307,6 +306,7 @@ def save_collection(
 
     total_articles = 0
     seen_ids = set()
+    missing = Counter()
 
     # Use a temporary file to avoid incomplete final output
     temp_file = output_file.with_suffix(".jsonl.tmp")
@@ -315,7 +315,7 @@ def save_collection(
     with temp_file.open("w", encoding="utf-8") as file:
 
         # Process articles one at a time
-        for article in parse_collection(data_dir):
+        for article in parse_collection(data_dir, missing):
 
             article_id = article["id"]
 
@@ -347,6 +347,9 @@ def save_collection(
     # Replace the final output only after successful processing
     temp_file.replace(output_file)
 
+    print("SGM files:", len(list(data_dir.glob("reut2-*.sgm"))))
+    for field in ("title", "body", "dateline"):
+        print(f"Missing {field.upper()}: {missing[field]}")
     return total_articles
 if __name__ == "__main__":
 
