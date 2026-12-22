@@ -21,6 +21,7 @@ from elasticsearch.helpers import streaming_bulk
 ROOT_DIR = Path(__file__).resolve().parents[2]
 RAW_DIR = ROOT_DIR / "data" / "raw"
 ARTICLES_PATH = ROOT_DIR / "data" / "processed" / "articles.jsonl"
+TEMPORAL_PATH = ROOT_DIR / "data/processed/temporal_articles_simple_v2.jsonl"
 TOTAL = 21578
 
 
@@ -221,8 +222,7 @@ def prepare_batch(batch, geo, mapping, omitted):
             doc["authors"] = project(article.get("authors"), "authors", mapping, omitted)
             doc["georeferences"] = project(geo[key]["georeferences"], "georeferences",
                                             mapping, omitted)
-            date = str(article["date"])[:10]
-            dates = extract_temporal_expressions(article_text(article), date)
+            dates = article["temporal_expressions"]
             doc["temporal_expressions"] = project(dates, "temporal_expressions", mapping, omitted)
             docs.append(doc)
         except Exception as exc:
@@ -347,6 +347,9 @@ def main():
         print("Checking Reuters IDs and geographic records...", flush=True)
         geo = None if args.from_raw else read_geocoding(args.geo_zip)
         articles = read_corpus(geo)
+        temporal_lookup = build_temporal_lookup(load_articles(TEMPORAL_PATH))
+        articles = merge_temporal(articles, temporal_lookup)
+
         print(f"Matched {len(articles):,} unique IDs")
         if args.rebuild_test:
             # Resolve paths and validate all input IDs before replacing any test index.

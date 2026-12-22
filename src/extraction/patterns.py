@@ -55,7 +55,7 @@ WEEKDAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
 RULES = {
     # Period ending on a date: "fourth quarter ended Dec 31", "12 months to June".
     "financial": (
-        rf"\b(?P<p>(?:{ORD}\s+)?{QTR}|half[- ]year|(?:first|second|1st|2nd)\s+half|{NUMBER}\s+(?:months?|mths?)"
+        rf"\b(?P<p>(?:{ORD}\s+)?(?:fiscal\s+)?{QTR}|half[- ]year|(?:first|second|1st|2nd)\s+half|{NUMBER}\s+(?:months?|mths?)"
         rf"|(?:fiscal\s+)?(?:year|yr)|(?:{NUMBER}\s+)?weeks?)\s+(?:(?:ended|ending|end|to)\s+)?"
         rf"(?P<m>{MONTH})\s+(?P<d>{DAY})(?:,?\s+(?P<y>{YEAR}))?"
     ),
@@ -74,12 +74,29 @@ RULES = {
         rf"\b(?:between|from)\s+(?P<m>{MONTH})\s+(?P<d>{DAY})(?:,?\s+(?P<y>{YEAR}))?\s+(?:and|to)\s+"
         rf"(?P<m2>{MONTH})\s+(?P<d2>{DAY})(?:,?\s+(?P<y2>{YEAR}))?"
     ),
+
+"remaining_period": r"\b(?P<p>later|end\s+of)\s+this\s+(?P<u>month|year)\b",
+
+#like 1,2,3 april
+"day_list": (
+    rf"\b(?P<m>{MONTH})\s+(?P<d>{DAY}),\s*(?P<mid>{DAY})"
+    rf",?\s+and\s+(?P<d2>{DAY})(?:,?\s+(?P<y>{YEAR}))?"
+),
+
+
+
+    "past_hours": rf"\b(?:past|last)\s+(?P<n>{NUMBER})\s+hours?\b",
     # Month range: "June-July".
     "month_range": rf"\b(?P<m>{MONTH})\s*(?:[-–—/]|to)\s*(?P<m2>{MONTH})(?:,?\s+(?P<y>{YEAR}))?",
     # Month range: "between June and July".
     "month_range_alt": rf"\b(?:between|from)\s+(?P<m>{MONTH})\s+(?:and|to)\s+(?P<m2>{MONTH})(?:,?\s+(?P<y>{YEAR}))?",
     # Year range: "1985-87" or "1985/1986".
     "year_range": rf"\b(?P<y>{YEAR})\s*[-–—/]\s*(?P<y2>{YEAR}|\d{{2}}\b)",
+"year_transition": (
+    rf"\b(?:late|end\s+of)\s+(?P<y>{YEAR})\s+or\s+"
+    rf"(?:early|beginning\s+of)\s+(?P<y2>{YEAR})"
+),
+
     # "last week of June".
     "week_of_month": rf"\b(?:the\s+)?(?P<p>last|{ORD})\s+week\s+of\s+(?P<m>{MONTH})(?:\s+(?P<y>{YEAR}))?",
     # "week ended Friday".
@@ -114,9 +131,9 @@ RULES = {
     "month_ended": rf"\b(?:ended|ending)\s+(?P<m>{MONTH})\b(?!\s+\d)(?:,?\s+(?P<y>{YEAR}))?",
     # "in June", "by June", "since June".
     "prep_month": (
-        rf"\b(?:as\s+(?:early|late)\s+as|around|by|until|before|after|since|during|through|from|to|in)\s+"
-        rf"(?P<m>{MONTH})"
-    ),
+    rf"\b(?:as\s+(?:early|late)\s+as|around|by|until|before|after|since|during|through|from|to|in)\s+"
+    rf"(?P<m>{MONTH})(?!\.?,?\s+(?:{DAY}|{YEAR}))"
+),
     # "last 1987 quarter" or "1987 fourth quarter".
     "quarter_year": (
         rf"\b(?:(?P<p>last|{ORD})\s+(?P<y>{YEAR})|(?P<y2>{YEAR})\s+(?P<p2>last|{ORD}))\s+{QTR}\b"
@@ -129,8 +146,7 @@ RULES = {
         rf"(?:(?P<r>last|this|next)\s+year|(?P<y>{YEAR}))"
     ),
     # "last week", "next quarter", "this year".
-    "relative": rf"\b(?:the\s+)?(?P<r>last|this|next|current|coming)\s+(?P<u>week|month|year|quarter)\b",
-    # "the past few days", "the next several months".
+    "relative": rf"\b(?:the\s+)?(?P<r>last|prior|this|next|current|coming)\s+(?P<u>week|month|year|quarter)\b",    # "the past few days", "the next several months".
     "duration": rf"\b(?:the\s+)?(?P<r>past|last|next|coming|previous)\s+(?P<n>{NUMLIKE})\s+(?P<u>{UNITS})s?\b",
     # "past week", "past months".
     "past_unit": rf"\b(?:the\s+)?past\s+(?P<u>{UNITS})\b",

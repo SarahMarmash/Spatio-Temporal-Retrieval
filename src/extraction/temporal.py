@@ -53,8 +53,32 @@ def normalize_rule(kind, match, ref):
     n = 3 if vague else number(g["n"]) if "n" in g else 1
     if kind == "ago" and "n" not in g and re.match(rf"(?:{UNITS})s\b", match[0], re.I): return None
     if kind in ("date", "reverse_date"):
-        if "y" not in g and datetime(y, m, d) > ref + timedelta(days=180): y -= 1  # nearest date
+        if "y" not in g:
+            before = re.split(r"[.!?]\s+", match.string[:match.start()])[-1]
+            target = datetime(y, m, d)
+
+            future = re.search(
+                r"\b(?:will|shall|may|must|expected|scheduled|plans?|due)\b",
+                before, re.I
+            )
+
+            if future and re.search(r"\b(?:by|before|on|until)\s*$", before, re.I):
+                y += int(target < ref)
+            elif target > ref + timedelta(days=180):
+                y -= 1
+
         return {"value": datetime(y, m, d).date().isoformat()}
+
+    if kind == "past_hours" and 1 <= n <= 8760:
+        return {
+            **interval(ref - timedelta(hours=n), ref),
+            "approx": True
+        }
+
+    if kind == "day_list":
+        if number(g["mid"]) == d + 1 and number(g["d2"]) == d + 2:
+            return interval(datetime(y, m, d), datetime(y, m, d + 2))
+
     if kind == "month_year": return {"value": f"{y:04d}-{m:02d}"}
     if kind in ("title_month", "prep_month"): return {"value": f"{nearest_year(m, ref):04d}-{m:02d}"}
     if kind == "month_ended":
@@ -80,6 +104,12 @@ def normalize_rule(kind, match, ref):
         y2 = int(g["y2"])
         if y2 < 100: y2 += y // 100 * 100 + (100 if y2 < y % 100 else 0)
         return interval(datetime(y, 1, 1), datetime(y2, 12, 31)) if y <= y2 <= y + 10 else None
+    if kind == "year_transition" and int(g["y2"]) == y + 1:
+        return {
+            **interval(datetime(y, 10, 1), datetime(y + 1, 3, 31)),
+            "approx": True
+        }
+
     if kind == "financial":
         end = datetime(y, m, d)
         if "y" not in g and end > ref and "ending" not in match[0].lower(): end -= relativedelta(years=1)
@@ -195,6 +225,17 @@ def normalize_rule(kind, match, ref):
     if kind == "day":
         offset = {"yesterday": -1, "last night": -1, "tomorrow": 1}.get(match[0].lower(), 0)
         return {"value": (ref + timedelta(days=offset)).date().isoformat()}
+
+    if kind == "remaining_period":
+        end = datetime(y, 12, 31) if u == "year" else datetime(
+            y, m, calendar.monthrange(y, m)[1]
+        )
+
+        if p == "later":
+            return {**interval(ref, end), "approx": True}
+
+        return {"value": end.date().isoformat()}
+
     if kind == "weekday":
         idx = WEEKDAYS.index(g["w"])
         r = g.get("r")
@@ -313,7 +354,24 @@ def extract_from_doc(doc, reference_date):
             except (ValueError, OverflowError):
                 continue
             if value: cands.append((match.start(), match.end(), value))
+
+    quote = rf"\b(?P<m>{MONTH})\s+\d+(?:[.,]\d+)?(?:/\d+)?\s+(?:ask|bid|ba)\b"
+    blocks = list(re.finditer(rf"(?:{quote}\s*){{3,}}", text, re.I))
+
+    for block in blocks:
+        cands = [c for c in cands if c[1] <= block.start() or c[0] >= block.end()]
+        y, prev = ref.year, ref.month
+
+        for match in re.finditer(quote, block.group(), re.I):
+            m = month(match["m"].lower())
+            y += int(m < prev)
+            prev = m
+            a, b = match.span("m")
+            cands.append((block.start() + a, block.start() + b,
+                          {"value": f"{y}-{m:02d}"}))
     for ent in doc.ents:
+        if any(ent.start_char < b.end() and b.start() < ent.end_char for b in blocks):
+            continue
         if ent.label_ == "DATE" and not any(ent.start_char < b and a < ent.end_char for a, b, _ in cands) and not false_year(text, ent.start_char, ent.end_char):
             if ent.end_char <= len(title) and ent.text.strip().rstrip(".").lower() == "may" and not title_may_ok(title, ent.end_char): continue
             if WORDNUM_RE.fullmatch(ent.text.strip()): continue
