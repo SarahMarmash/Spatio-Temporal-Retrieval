@@ -14,7 +14,7 @@ Groups that a rule can use:
 """
 import re
 
-# Building blocks -----------------------------------------------------------
+# Shared date components
 
 MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 MONTH = (
@@ -50,7 +50,7 @@ REL = {"last": -1, "prior": -1, "this": 0, "next": 1, "current": 0, "coming": 1}
 UNITS = r"day|week|month|year"
 WEEKDAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
 
-# Rules ---------------------------------------------------------------------
+# Keep the rule order stable when spans tie.
 
 RULES = {
     # Period ending on a date: "fourth quarter ended Dec 31", "12 months to June".
@@ -75,16 +75,12 @@ RULES = {
         rf"(?P<m2>{MONTH})\s+(?P<d2>{DAY})(?:,?\s+(?P<y2>{YEAR}))?"
     ),
 
-"remaining_period": r"\b(?P<p>later|end\s+of)\s+this\s+(?P<u>month|year)\b",
-
-#like 1,2,3 april
-"day_list": (
-    rf"\b(?P<m>{MONTH})\s+(?P<d>{DAY}),\s*(?P<mid>{DAY})"
-    rf",?\s+and\s+(?P<d2>{DAY})(?:,?\s+(?P<y>{YEAR}))?"
-),
-
-
-
+    "remaining_period": r"\b(?P<p>later|end\s+of)\s+this\s+(?P<u>month|year)\b",
+    # Three dates in one month, such as "April 1, 2 and 3".
+    "day_list": (
+        rf"\b(?P<m>{MONTH})\s+(?P<d>{DAY}),\s*(?P<mid>{DAY})"
+        rf",?\s+and\s+(?P<d2>{DAY})(?:,?\s+(?P<y>{YEAR}))?"
+    ),
     "past_hours": rf"\b(?:past|last)\s+(?P<n>{NUMBER})\s+hours?\b",
     # Month range: "June-July".
     "month_range": rf"\b(?P<m>{MONTH})\s*(?:[-–—/]|to)\s*(?P<m2>{MONTH})(?:,?\s+(?P<y>{YEAR}))?",

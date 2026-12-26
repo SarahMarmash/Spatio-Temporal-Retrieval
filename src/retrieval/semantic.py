@@ -4,8 +4,8 @@ from src.indexing.embeddings import generate_embedding
 
 
 def text_score_query(base_query, vector, alpha, beta):
-    # _score belongs to the wrapped lexical query. Filtering by match_all
-    # keeps semantic-only candidates. Both text contributions lie in [0,1].
+    # Elasticsearch supplies the lexical score through _score.
+    """Combine normalized lexical and cosine scores in Elasticsearch."""
     return {"script_score": {
         "query": base_query,
         "script": {
@@ -24,6 +24,7 @@ def text_score_query(base_query, vector, alpha, beta):
 
 
 def semantic_search(query, top_k=10):
+    """Rank all documents by embedding similarity alone."""
     scored = text_score_query({"match_all": {}}, generate_embedding(query), 0.0, 1.0)
     with get_es() as es:
         return es.search(index=ES_INDEX, query=scored, size=top_k,
