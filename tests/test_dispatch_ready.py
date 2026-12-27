@@ -144,7 +144,12 @@ def test_raw_batch():
     with patch.object(dates, "get_nlp", return_value=blank_doc), \
             patch("src.extraction.geographic.extract_place_names", return_value=["Salvador","Bahia"]), \
             patch("src.indexing.embeddings.generate_embeddings", return_value=[[1.0]*384]):
-        doc = indexer.prepare_batch([article],None,mapping,Counter())[0]
+        expressions = dates.extract_temporal_expressions(
+            indexer.article_text(article), article["date"]
+        )
+        saved = [{"id": article["id"], "temporal_expressions": expressions}]
+        batch = indexer.merge_temporal([article], indexer.build_temporal_lookup(saved))
+        doc = indexer.prepare_batch(batch, None, mapping, Counter())[0]    
     assert doc["geopoint_source"] == "dateline"
     assert doc["temporal_expressions"][0]["value"] == "1986"
     assert doc["georeferences"][0]["country_code"] == "BR"
