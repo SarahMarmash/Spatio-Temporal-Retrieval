@@ -368,13 +368,11 @@ def extract_from_doc(doc, reference_date):
         if all(end <= left or start >= right for left, right, _ in kept):
             kept.append((start, end, value))
 
-    # Restore reading order and keep the first spelling of each expression.
-    results = {}
-    for start, end, value in sorted(kept, key=lambda span: span[0]):
-        item = {"text": text[start:end].strip().rstrip(",.;:"), **value}
-        key = (item["text"].lower(), tuple(sorted(value.items())))
-        results.setdefault(key, item)
-    return list(results.values())
+    # Overlaps are resolved above. Keep repeated mentions at distinct positions.
+    return [
+        {"text": text[start:end].strip().rstrip(",.;:"), **value}
+        for start, end, value in sorted(kept, key=lambda span: span[0])
+    ]
 
 def extract_temporal_expressions(text, reference_date):
     """Extract dates relative to the supplied reference date."""
