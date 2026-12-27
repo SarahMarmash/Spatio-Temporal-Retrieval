@@ -14,7 +14,7 @@ from .patterns import MONTHS, MONTH, YEAR, DAY_WORDS, NUMBER, ORDERS, ORD, QTR, 
 ROOT = Path(__file__).resolve().parents[2]
 INPUT = ROOT / "data/processed/articles.jsonl"
 OUTPUT = ROOT / "data/processed/temporal_articles_simple_v2.jsonl"
-BATCH_SIZE = 32
+BATCH_SIZE = 64
 
 # Ignore lists of numbers that spaCy labels as dates.
 _WORD = r"(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
