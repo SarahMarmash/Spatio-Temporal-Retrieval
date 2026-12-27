@@ -18,6 +18,7 @@ countryinfo==1.1.0
 
 # Elasticsearch
 elasticsearch==8.19.3
+snowballstemmer==3.0.1
 elastic-transport==8.19.1
 
 # Numerical and Data Processing

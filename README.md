@@ -4,6 +4,8 @@ Explore Reuters-21578, Distribution 1.0 (21,578 articles from 1987). FastAPI
 serves ranking and analytics. The Streamlit entry point is `dispatch/app.py`.
 Use Python 3.11 on Windows and run commands from the repository root.
 
+See the [ranking and evaluation review](docs/ranking-review.md) for the 15-query comparison, setup changes and open review items.
+
 ## Set up a clean environment
 
 Use the course copy of the corpus for research and teaching. Put all 22 original
@@ -151,6 +153,9 @@ http://127.0.0.1:8000 and supports ARCHIVE_API. Check the live mode.
   Missing query dimensions lose their weight, then weights are normalized.
   Ties use ascending numeric Reuters ID. This is an exact full scan for this
   small corpus and requires Elasticsearch to allow script scoring.
+  For multi-term hybrid queries with time or location, a second stage combines
+  this ranking with term coverage and headline similarity over the first 20 hits.
+  Both the API and offline evaluation use this step.
 * Analytics use hard publication filters. Country queries match nested
   country codes. Other locations use a 500 km circle. Both analytics share
   the same query and ignore top_k. A ranked hit may fall outside those

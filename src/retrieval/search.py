@@ -11,6 +11,7 @@ from src.retrieval.temporal_score import (
     temporal_score
 )
 from src.retrieval.lexical import build_bm25_query
+from src.retrieval.rerank import WINDOW, eligible, rerank_hits
 from src.retrieval.spatial_score import (
     parse_spatial_query,
     spatial_score
@@ -103,6 +104,7 @@ def hybrid_search(
 
     query = {"match_all": {}}
     has_text = bool(text_query.strip())
+    use_rerank = eligible(text_query, weights)
     if has_text:
         # Keep semantic matches even when no query terms match.
         lexical = {"bool": {
@@ -110,7 +112,8 @@ def hybrid_search(
             "should": [build_bm25_query(text_query)],
             "minimum_should_match": 0,
         }}
-        query = text_score_query(lexical, generate_embedding(text_query),
+        query_vector = generate_embedding(text_query)
+        query = text_score_query(lexical, query_vector,
                                  weights["alpha"], weights["beta"])
 
     def ranked(hits):
@@ -131,7 +134,8 @@ def hybrid_search(
             hit["_score"] = score
             yield hit
 
-    # Apply both decays before top-k selection. Keep only k articles in memory.
+    # A fixed window makes the first ten consistent for UI and full-rank evaluation.
+    limit = max(top_k, WINDOW) if use_rerank else top_k
     with get_es() as es:
         hits = scan(client=es, index=ES_INDEX, request_timeout=120, query={
             "query": query, "track_scores": True,
@@ -140,9 +144,23 @@ def hybrid_search(
         if ids_only:
             # Keep only scores and IDs when evaluating the full ranking for MAP.
             pairs = sorted((-h["_score"], int(h["_id"])) for h in ranked(hits))
-            return [uid for _, uid in pairs[:top_k]]
-        return nlargest(top_k, ranked(hits),
-                        key=lambda hit: (hit["_score"], -int(hit["_id"])))
+            ids = [uid for _, uid in pairs]
+            if use_rerank and ids:
+                # Avoid sending full article bodies through the entire scoring scan.
+                response = es.mget(index=ES_INDEX, ids=ids[:WINDOW],
+                                   source_includes=["title", "content"])
+                docs = {int(d["_id"]): d["_source"] for d in response["docs"] if d.get("found")}
+                if set(docs) != set(ids[:WINDOW]):
+                    raise RuntimeError("Incomplete reranking window")
+                head = [{"_id": uid, "_source": docs[uid], "_score": -score}
+                        for score, uid in pairs[:WINDOW]]
+                ids[:WINDOW] = [h["_id"] for h in rerank_hits(text_query, head, query_vector)]
+            return ids[:top_k]
+        results = nlargest(limit, ranked(hits),
+                           key=lambda hit: (hit["_score"], -int(hit["_id"])))
+        if use_rerank:
+            results = rerank_hits(text_query, results, query_vector)
+        return results[:top_k]
 
 
 if __name__ == "__main__":
