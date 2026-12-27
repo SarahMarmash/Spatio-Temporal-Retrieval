@@ -83,9 +83,9 @@ def hybrid_search(
     spatial_query="",
     top_k=10,
     reference_date="1987-10-20",
-    *, ranking_config=None, ids_only=False
+    *, ranking_config=None, ids_only=False, include_context=False
 ):
-    """Return top hits, or ranked numeric IDs for offline evaluation."""
+    """Return ranked hits, optional UI context, or numeric IDs for evaluation."""
     config = validate_ranking_config(load_ranking_config() if ranking_config is None else ranking_config)
 
     # Resolve the spatial query once before scoring articles
@@ -116,14 +116,27 @@ def hybrid_search(
         query = text_score_query(lexical, query_vector,
                                  weights["alpha"], weights["beta"])
 
+    # The scan includes every document. Check availability independently
+    # of the topic, place, and the number of hits requested.
+    explain = include_context and not ids_only
+    text_weight = weights["alpha"] + weights["beta"]
+    period_end = end_date or start_date
+    has_publications = False
+
     def ranked(hits):
+        nonlocal has_publications
         """Add temporal and spatial scores to each search hit."""
         for hit in hits:
             article = hit["_source"]
             if has_text and hit.get("_score") is None:
                 raise RuntimeError("Elasticsearch did not return text scores")
             score = float(hit["_score"]) if has_text else 0.0
+            if explain and has_text and text_weight:
+                # ES has applied only BM25 and cosine at this point.
+                hit["_text_score"] = score / text_weight
             if start_date and article.get("date"):
+                if explain and not has_publications:
+                    has_publications = start_date <= article["date"][:10] <= period_end
                 score += weights["gamma"] * temporal_score(
                     article["date"], start_date, end_date, sigma=weights["sigma_t"]
                 )
@@ -160,7 +173,16 @@ def hybrid_search(
                            key=lambda hit: (hit["_score"], -int(hit["_id"])))
         if use_rerank:
             results = rerank_hits(text_query, results, query_vector)
-        return results[:top_k]
+        results = results[:top_k]
+        if not explain:
+            return results
+        text_scores = [h.pop("_text_score") for h in results if "_text_score" in h]
+        return {"hits": results, "context": {
+            "period_start": start_date,
+            "period_end": period_end,
+            "has_publications": has_publications if start_date else None,
+            "best_text_score": max(text_scores, default=None),
+        }}
 
 
 if __name__ == "__main__":

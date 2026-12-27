@@ -1,4 +1,5 @@
 """Two independent sources: a 50-story sample, or the project's FastAPI service."""
+from calendar import monthrange
 from collections import Counter
 from datetime import date, datetime, timedelta
 import json
@@ -83,6 +84,45 @@ def preview(text, when, place, limit):
     return matches[:limit], daily, []
 
 
+# Heuristic on normalized BM25 + cosine before date, location or reranking.
+# At the default weights a lexical miss with cosine < 0.4 falls below 0.30.
+WEAK_TEXT_SCORE = 0.30
+
+
+def period_label(start, end):
+    first, last = date.fromisoformat(start), date.fromisoformat(end)
+    if first == last:
+        return first.strftime("%d %B %Y")
+    if first.day == 1 and last.day == monthrange(last.year, last.month)[1]:
+        if (first.year, first.month) == (last.year, last.month):
+            return first.strftime("%B %Y")
+        if first.year == last.year and first.month == 1 and last.month == 12:
+            return str(first.year)
+    return f"{first:%d %b %Y} – {last:%d %b %Y}"
+
+
+def search_notices(context, articles):
+    """Explain approximate live results without changing their order."""
+    if not articles:
+        return []
+    notices = []
+    start, end = context.get("period_start"), context.get("period_end")
+    if start and end:
+        period = period_label(start, end)
+        if context.get("has_publications") is False:
+            notices.append(f"No articles were published during {period}. "
+                           "Showing ranked results from other dates.")
+        elif context.get("has_publications") is True and not any(
+                start <= (a.get("date") or "")[:10] <= end for a in articles):
+            notices.append(f"None of the displayed results fall within {period}. "
+                           "Try more results or broaden your search.")
+    score = context.get("best_text_score")
+    if score is not None and score < WEAK_TEXT_SCORE:
+        notices.append("Weak keyword matches. These results may be unrelated to your topic. "
+                       "Try different keywords or check the spelling.")
+    return notices
+
+
 def lookup(live, text, when, place, limit):
     if not live:
         return preview(text, when, place, limit)
@@ -92,13 +132,17 @@ def lookup(live, text, when, place, limit):
     articles, daily, warnings = [], [], []
     if any(params.values()):
         try:
-            hits = get_json("/search", **params, top_k=limit)
+            response = get_json("/search", **params, top_k=limit, include_context=True)
+            # Also accept older servers that only return a list of hits.
+            hits = response["hits"] if isinstance(response, dict) else response
+            context = response.get("context", {}) if isinstance(response, dict) else {}
             for hit in hits:
                 article = dict(hit["_source"])
                 article.pop("content_vector", None)
                 article["score"] = hit.get("_score")
                 article["id"] = str(article.get("id") or hit["_id"])
                 articles.append(article)
+            warnings.extend(search_notices(context, articles))
         except ServiceError as exc:
             warnings.append("Search · " + str(exc))
             return [], [], warnings
