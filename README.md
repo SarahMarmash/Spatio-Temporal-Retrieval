@@ -4,6 +4,8 @@ Explore Reuters-21578, Distribution 1.0 (21,578 articles from 1987). FastAPI
 serves ranking and analytics. The Streamlit entry point is `dispatch/app.py`.
 Use Python 3.11 on Windows and run commands from the repository root.
 
+See the [geographic extraction, offline geocoding and Task 6A results](docs/geographic-results.md) for coverage, country-level scores and error examples.
+
 See the [ranking and evaluation review](docs/ranking-review.md) for the 15-query comparison, setup changes and open review items.
 
 ## Set up a clean environment
