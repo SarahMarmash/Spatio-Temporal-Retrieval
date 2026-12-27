@@ -1,0 +1,6 @@
+{
+  "A": ["alpha"],
+  "B": ["alpha", "beta"],
+  "C": ["alpha", "gamma", "delta"],
+  "D": ["alpha", "beta", "gamma", "delta"]
+}

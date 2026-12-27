@@ -82,9 +82,9 @@ def hybrid_search(
     spatial_query="",
     top_k=10,
     reference_date="1987-10-20",
-    *, ranking_config=None
+    *, ranking_config=None, ids_only=False
 ):
-    """Return the highest scoring articles, breaking ties by lower ID."""
+    """Return top hits, or ranked numeric IDs for offline evaluation."""
     config = validate_ranking_config(load_ranking_config() if ranking_config is None else ranking_config)
 
     # Resolve the spatial query once before scoring articles
@@ -135,8 +135,12 @@ def hybrid_search(
     with get_es() as es:
         hits = scan(client=es, index=ES_INDEX, request_timeout=120, query={
             "query": query, "track_scores": True,
-            "_source": {"excludes": ["content_vector"]},
+            "_source": ["date", "geopoint"] if ids_only else {"excludes": ["content_vector"]},
         }, allow_partial_search_results=False)
+        if ids_only:
+            # Keep only scores and IDs when evaluating the full ranking for MAP.
+            pairs = sorted((-h["_score"], int(h["_id"])) for h in ranked(hits))
+            return [uid for _, uid in pairs[:top_k]]
         return nlargest(top_k, ranked(hits),
                         key=lambda hit: (hit["_score"], -int(hit["_id"])))
 
