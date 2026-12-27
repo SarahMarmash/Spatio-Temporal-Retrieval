@@ -42,10 +42,10 @@ def home():
     return {"service": "Dispatch", "docs": "/docs"}
 
 
-def _run_search(operation, *args):
+def _run_search(operation, *args, **kwargs):
     """Translate shared search and timeline errors into HTTP responses."""
     try:
-        return operation(*args)
+        return operation(*args, **kwargs)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
@@ -60,10 +60,12 @@ def search(
     text_query: str = "",
     temporal_query: str = "",
     spatial_query: str = "",
-    top_k: int = Query(default=10, ge=1, le=100)
+    top_k: int = Query(default=10, ge=1, le=100),
+    include_context: bool = False
 ):
     """Return ranked articles for the supplied query."""
-    return _run_search(hybrid_search, text_query, temporal_query, spatial_query, top_k)
+    return _run_search(hybrid_search, text_query, temporal_query, spatial_query, top_k,
+                       include_context=include_context)
 
 
 @app.get("/analytics/temporal")
