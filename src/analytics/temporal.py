@@ -17,7 +17,6 @@ def build_analytics_query(text_query="", temporal_query="", spatial_query=""):
             }
         }
 
-    # Temporal filter
     filters = []
 
     if temporal_query.strip():
@@ -37,7 +36,6 @@ def build_analytics_query(text_query="", temporal_query="", spatial_query=""):
             }
         })
 
-    # Spatial filter
     if spatial_query.strip():
 
         location_name = spatial_query.strip()
@@ -72,7 +70,6 @@ def build_analytics_query(text_query="", temporal_query="", spatial_query=""):
                     "geopoint": query_point
                 }
             })
-    # Combine query and filters
     query = {
         "bool": {
             "must": [query],
@@ -84,10 +81,10 @@ def build_analytics_query(text_query="", temporal_query="", spatial_query=""):
 
 def get_timeline(text_query="", temporal_query="", spatial_query=""):
 
-    # Build text query
+    """Count matching articles per calendar day."""
     query = build_analytics_query(text_query, temporal_query, spatial_query)
 
-    # Date histogram
+    # Include days without matches across the Reuters reporting period.
     aggregations = {
         "daily_articles": {
             "date_histogram": {
@@ -103,27 +100,22 @@ def get_timeline(text_query="", temporal_query="", spatial_query=""):
         }
     }
 
-    # Execute search
     with get_es() as es:
         response = es.search(index=ES_INDEX, query=query, aggs=aggregations,
                              size=0, allow_partial_search_results=False)
     if response.get("timed_out") or response.get("_shards", {}).get("failed"):
         raise RuntimeError("Incomplete timeline")
 
-    # Extract results
     buckets = response["aggregations"]["daily_articles"]["buckets"]
 
-    results = []
-
-    for bucket in buckets:
-        day = bucket["key_as_string"]
-        count = bucket["doc_count"]
-        results.append({"date": day, "count": count})
-
-    return results
+    return [
+        {"date": bucket["key_as_string"], "count": bucket["doc_count"]}
+        for bucket in buckets
+    ]
 
 
 def plot_timeline(results):
+    """Plot daily article counts over time."""
     import matplotlib.pyplot as plt
 
     dates = [date.fromisoformat(item["date"]) for item in results]

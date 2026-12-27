@@ -11,12 +11,13 @@ MAPPINGS_PATH = ROOT_DIR / "config/mappings.json"
 
 
 def load_json(path):
+    """Read a UTF-8 JSON configuration file."""
     with open(path, encoding="utf-8") as file:
         return json.load(file)
 
 
-
 def create_index(recreate=False):
+    """Create the configured index, allowing replacement only for reuters_build."""
     if recreate and ES_INDEX != "reuters_build":
         raise ValueError("Recreation is restricted to reuters_build")
 

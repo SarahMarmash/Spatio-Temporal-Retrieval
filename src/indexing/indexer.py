@@ -21,15 +21,18 @@ from elasticsearch.helpers import streaming_bulk
 ROOT_DIR = Path(__file__).resolve().parents[2]
 RAW_DIR = ROOT_DIR / "data" / "raw"
 ARTICLES_PATH = ROOT_DIR / "data" / "processed" / "articles.jsonl"
+TEMPORAL_PATH = ROOT_DIR / "data/processed/temporal_articles_simple_v2.jsonl"
 TOTAL = 21578
 
 
 def load_articles(path):
+    """Read nonempty JSON lines as articles."""
     with open(path, encoding="utf-8-sig") as file:
         return [json.loads(line) for line in file if line.strip()]
 
 
 def article_key(row):
+    """Normalize supported Reuters identifiers to numeric strings."""
     for field in ("newid", "article_id", "id"):
         if row.get(field) is not None:
             return str(int(row[field]))
@@ -37,26 +40,31 @@ def article_key(row):
 
 
 def build_temporal_lookup(articles):
+    """Group extracted dates by article ID."""
     return {article_key(row): row["temporal_expressions"] for row in articles}
 
 
 def build_geo_lookup(articles):
+    """Look up geographic references by article ID."""
     return {article_key(row): row["georeferences"] for row in articles}
 
 
 def merge_temporal(articles, temporal_lookup):
+    """Attach saved dates to each article in place."""
     for article in articles:
         article["temporal_expressions"] = temporal_lookup[article_key(article)]
     return articles
 
 
 def merge_geo(articles, geo_lookup):
+    """Attach saved geographic references in place."""
     for article in articles:
         article["georeferences"] = geo_lookup[article_key(article)]
     return articles
 
 
 def read_geocoding(path):
+    """Validate ZIP records and index them by article ID."""
     rows = {}
     with ZipFile(path) as archive, archive.open("articles.jsonl") as stream:
         for line in stream:
@@ -101,10 +109,12 @@ def read_corpus(geo):
 @lru_cache(maxsize=8192)
 def mention_pattern(text, name):
     # The ZIP contains distinct references, not counts of mentions.
+    """Match place names and common country abbreviations."""
     aliases = {s for s in (text, name) if s}
-    if "united states" in {s.casefold() for s in aliases}:
+    names = {alias.casefold() for alias in aliases}
+    if "united states" in names:
         aliases.update(("U.S.", "U.S", "U.S.A.", "USA"))
-    if "united kingdom" in {s.casefold() for s in aliases}:
+    if "united kingdom" in names:
         aliases.update(("U.K.", "U.K", "UK"))
     words = [re.escape(s).replace(r"\ ", r"\s+") for s in sorted(aliases, key=len, reverse=True)]
     return re.compile(r"(?<!\w)(?:" + "|".join(words) + r")(?!\w)", re.I)
@@ -156,6 +166,7 @@ def resolve_geopoint(article, saved=None):
 
 
 def add_geopoints(articles, geo=None):
+    """Attach a representative location and its source to each article."""
     for article in articles:
         saved = geo[article_key(article)] if geo is not None else article
         article["geopoint"], article["geopoint_source"] = resolve_geopoint(article, saved)
@@ -163,10 +174,12 @@ def add_geopoints(articles, geo=None):
 
 
 def article_text(article):
+    """Join the headline and body for embedding."""
     return (article.get("title") or "") + "\n" + (article.get("content") or "")
 
 
 def add_embeddings(articles, dims=384):
+    """Attach vectors after checking their dimensions."""
     from src.indexing.embeddings import generate_embeddings
 
     vectors = generate_embeddings([article_text(a) for a in articles], batch_size=32)
@@ -179,6 +192,7 @@ def add_embeddings(articles, dims=384):
 
 
 def check_mapping(es, index):
+    """Validate the target index and return its field definitions."""
     mapping = es.indices.get_mapping(index=index)[index]["mappings"]["properties"]
     required = {"title", "content", "id", "date", "dateline", "places", "topics",
                 "authors", "geopoint", "geopoint_source", "content_vector",
@@ -196,6 +210,7 @@ def check_mapping(es, index):
 
 
 def project(rows, field, mapping, omitted):
+    """Keep mapped fields and count omitted keys."""
     allowed = mapping[field]["properties"]
     result = []
     for row in rows or []:
@@ -207,8 +222,7 @@ def project(rows, field, mapping, omitted):
 
 
 def prepare_batch(batch, geo, mapping, omitted):
-    from src.extraction.temporal import extract_temporal_expressions
-
+    """Build index documents from articles with precomputed dates."""
     if geo is None:
         from src.extraction.gazetteer import geocode_article
         geo = {article_key(a): geocode_article(a) for a in batch}
@@ -221,8 +235,7 @@ def prepare_batch(batch, geo, mapping, omitted):
             doc["authors"] = project(article.get("authors"), "authors", mapping, omitted)
             doc["georeferences"] = project(geo[key]["georeferences"], "georeferences",
                                             mapping, omitted)
-            date = str(article["date"])[:10]
-            dates = extract_temporal_expressions(article_text(article), date)
+            dates = article["temporal_expressions"]
             doc["temporal_expressions"] = project(dates, "temporal_expressions", mapping, omitted)
             docs.append(doc)
         except Exception as exc:
@@ -232,6 +245,7 @@ def prepare_batch(batch, geo, mapping, omitted):
 
 
 def generate_actions(articles, index=None):
+    """Yield Elasticsearch bulk actions for each article."""
     if index is None:
         from src.indexing.connection import ES_INDEX
         index = ES_INDEX
@@ -240,6 +254,7 @@ def generate_actions(articles, index=None):
 
 
 def bulk_index(articles, es=None, index=None):
+    """Send bulk actions and report successes and failures."""
     owns_client = es is None
     if owns_client:
         from src.indexing.connection import get_es
@@ -262,6 +277,7 @@ def bulk_index(articles, es=None, index=None):
 
 
 def verify_index(es=None, index=None):
+    """Refresh the index and return its document count."""
     owns_client = es is None
     if owns_client or index is None:
         from src.indexing.connection import ES_INDEX, get_es
@@ -280,6 +296,7 @@ def verify_index(es=None, index=None):
 
 
 def run(es, index, articles, geo, batch_size):
+    """Index missing articles in batches and report progress."""
     mapping = check_mapping(es, index)
     created = skipped = 0
     omitted, sources = Counter(), Counter()
@@ -315,6 +332,7 @@ def run(es, index, articles, geo, batch_size):
 
 
 def main():
+    """Parse indexing options and start the import."""
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--limit", type=int, help="Process only the first N Reuters IDs")
@@ -347,6 +365,9 @@ def main():
         print("Checking Reuters IDs and geographic records...", flush=True)
         geo = None if args.from_raw else read_geocoding(args.geo_zip)
         articles = read_corpus(geo)
+        temporal_lookup = build_temporal_lookup(load_articles(TEMPORAL_PATH))
+        articles = merge_temporal(articles, temporal_lookup)
+
         print(f"Matched {len(articles):,} unique IDs")
         if args.rebuild_test:
             # Resolve paths and validate all input IDs before replacing any test index.
