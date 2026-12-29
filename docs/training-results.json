@@ -1,0 +1,53 @@
+{
+  "current": {
+    "queries": [
+      {
+        "query": "T1",
+        "precision_at_10": 1.0,
+        "ndcg_at_10": 0.9486886739920667,
+        "full_relevance": 0.2
+      },
+      {
+        "query": "T2",
+        "precision_at_10": 1.0,
+        "ndcg_at_10": 0.8480411588814945,
+        "full_relevance": 0.7
+      },
+      {
+        "query": "T3",
+        "precision_at_10": 1.0,
+        "ndcg_at_10": 0.9361229018082607,
+        "full_relevance": 0.5
+      }
+    ],
+    "mean_precision": 1.0,
+    "mean_ndcg": 0.9109509115606073,
+    "mean_full_relevance": 0.4666666666666667
+  },
+  "alternative": {
+    "queries": [
+      {
+        "query": "T1",
+        "precision_at_10": 1.0,
+        "ndcg_at_10": 0.9486886739920667,
+        "full_relevance": 0.2
+      },
+      {
+        "query": "T2",
+        "precision_at_10": 1.0,
+        "ndcg_at_10": 1.0,
+        "full_relevance": 1.0
+      },
+      {
+        "query": "T3",
+        "precision_at_10": 1.0,
+        "ndcg_at_10": 0.9926938572516051,
+        "full_relevance": 0.6
+      }
+    ],
+    "mean_precision": 1.0,
+    "mean_ndcg": 0.9804608437478906,
+    "mean_full_relevance": 0.6
+  },
+  "judgment_method": "AI-assisted relevance judgments with manual review"
+}
