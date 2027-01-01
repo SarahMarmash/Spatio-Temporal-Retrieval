@@ -1,0 +1,17 @@
+[
+  {"id":"Q1", "text_query":"cocoa harvest", "temporal_query":"February 1987", "spatial_query":"Brazil"},
+  {"id":"Q2", "text_query":"oil prices OPEC", "temporal_query":"last week of March 1987", "spatial_query":"Persian Gulf"},
+  {"id":"Q3", "text_query":"interest rates", "temporal_query":"", "spatial_query":"Tokyo"},
+  {"id":"Q4", "text_query":"grain exports", "temporal_query":"April 1987", "spatial_query":""},
+  {"id":"Q5", "text_query":"", "temporal_query":"15 June 1987", "spatial_query":"London"},
+  {"id":"Q6", "text_query":"coffee prices", "temporal_query":"March 1987", "spatial_query":"Brazil"},
+  {"id":"Q7", "text_query":"unemployment", "temporal_query":"March 1987", "spatial_query":"Denmark"},
+  {"id":"Q8", "text_query":"trade deficit", "temporal_query":"June 1987", "spatial_query":"United States"},
+  {"id":"Q9", "text_query":"wheat production", "temporal_query":"March 1987", "spatial_query":"Canada"},
+  {"id":"Q10", "text_query":"currency exchange", "temporal_query":"", "spatial_query":"Japan"},
+  {"id":"Q11", "text_query":"stock market", "temporal_query":"October 1987", "spatial_query":""},
+  {"id":"Q12", "text_query":"company acquisitions", "temporal_query":"", "spatial_query":""},
+  {"id":"Q13", "text_query":"crude oil", "temporal_query":"", "spatial_query":""},
+  {"id":"Q14", "text_query":"", "temporal_query":"April 1987", "spatial_query":""},
+  {"id":"Q15", "text_query":"", "temporal_query":"", "spatial_query":"Germany"}
+]

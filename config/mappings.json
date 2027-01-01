@@ -1,1 +1,116 @@
-{}
+{
+  "dynamic": "strict",
+  "properties": {
+    "id": {
+      "type": "keyword"
+    },
+    "title": {
+      "type": "text",
+      "analyzer": "english",
+      "fields": {
+        "autocomplete": {
+          "type": "text",
+          "analyzer": "autocomplete_analyzer",
+          "search_analyzer": "standard"
+        },
+        "keyword": {
+          "type": "keyword"
+        }
+      }
+    },
+    "content": {
+      "type": "text",
+      "analyzer": "content_analyzer"
+    },
+    "date": {
+      "type": "date"
+    },
+    "dateline": {
+      "type": "keyword"
+    },
+    "places": {
+      "type": "keyword"
+    },
+    "topics": {
+      "type": "keyword"
+    },
+    "authors": {
+      "type": "nested",
+      "properties": {
+        "first_name": {
+          "type": "keyword"
+        },
+        "last_name": {
+          "type": "keyword"
+        },
+        "email": {
+          "type": "keyword"
+        }
+      }
+    },
+    "geopoint": {
+      "type": "geo_point"
+    },
+    "geopoint_source": {
+      "type": "keyword"
+    },
+    "georeferences": {
+      "type": "nested",
+      "properties": {
+        "text": {
+          "type": "keyword",
+          "fields": {
+            "analyzed": {
+              "type": "text"
+            }
+          }
+        },
+        "location": {
+          "type": "geo_point"
+        },
+        "country_code": {
+          "type": "keyword"
+        },
+        "name": {
+          "type": "keyword"
+        },
+        "kind": {
+          "type": "keyword"
+        },
+        "method": {
+          "type": "keyword"
+        },
+        "geonameid": {
+          "type": "keyword"
+        },
+        "state_code": {
+          "type": "keyword"
+        }
+      }
+    },
+    "temporal_expressions": {
+      "type": "nested",
+      "properties": {
+        "text": {
+          "type": "text"
+        },
+        "value": {
+          "type": "date",
+          "format": "strict_date||strict_year_month||strict_year"
+        },
+        "start_date": {
+          "type": "date"
+        },
+        "end_date": {
+          "type": "date"
+        }
+      }
+    },
+    "content_vector": {
+      "type": "dense_vector",
+      "dims": 384,
+      "index": true,
+      "similarity": "cosine"
+    }
+  }
+}

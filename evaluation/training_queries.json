@@ -1,1 +1,21 @@
-[]
+
+[
+  {
+    "id": "T1",
+    "text_query": "coffee exports",
+    "temporal_query": "March 1987",
+    "spatial_query": "Brazil"
+  },
+  {
+    "id": "T2",
+    "text_query": "dollar",
+    "temporal_query": "April 1987",
+    "spatial_query": "Tokyo"
+  },
+  {
+    "id": "T3",
+    "text_query": "wheat",
+    "temporal_query": "April 1987",
+    "spatial_query": "Chicago"
+  }
+]
